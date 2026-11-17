@@ -11,6 +11,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.personalos.core.design.theme.PersonalOSTheme
 import com.personalos.core.design.theme.ThemeMode
+import com.personalos.ui.calendar.CalendarPlaceholderScreen
+import com.personalos.ui.growth.GrowthPlaceholderScreen
+import com.personalos.ui.home.HomePlaceholderScreen
+import com.personalos.ui.profile.ProfilePlaceholderScreen
 import org.junit.Rule
 import org.junit.Test
 
@@ -22,7 +26,12 @@ class PersonalOSNavigationTest {
     fun navigationShell_switchesAcrossAllFourDestinationsInLightTheme() {
         composeRule.setContent {
             PersonalOSTheme(themeMode = ThemeMode.LIGHT) {
-                PersonalOSApp()
+                PersonalOSApp(
+                    homeContent = { HomePlaceholderScreen() },
+                    calendarContent = { CalendarPlaceholderScreen() },
+                    growthContent = { GrowthPlaceholderScreen() },
+                    profileContent = { ProfilePlaceholderScreen() },
+                )
             }
         }
 
@@ -55,7 +64,12 @@ class PersonalOSNavigationTest {
     fun navigationShell_rendersCleanlyInNightTheme() {
         composeRule.setContent {
             PersonalOSTheme(themeMode = ThemeMode.NIGHT) {
-                PersonalOSApp()
+                PersonalOSApp(
+                    homeContent = { HomePlaceholderScreen() },
+                    calendarContent = { CalendarPlaceholderScreen() },
+                    growthContent = { GrowthPlaceholderScreen() },
+                    profileContent = { ProfilePlaceholderScreen() },
+                )
             }
         }
 

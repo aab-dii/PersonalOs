@@ -146,7 +146,7 @@ class HabitDaoAndRepositoryTest {
         // Inserting a second distinct HabitLog row for the same (habit_id, date) violates unique index
         var threwUnique = false
         try {
-            database.habitDao().upsertLog(
+            database.habitDao().insertLog(
                 HabitLogEntity(
                     id = "duplicate-log-id",
                     habitId = "hab-read",

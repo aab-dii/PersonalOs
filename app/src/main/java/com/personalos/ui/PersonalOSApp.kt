@@ -34,13 +34,29 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.personalos.core.design.theme.PersonalOSTheme
+import com.personalos.core.design.theme.ThemeMode
 import com.personalos.core.navigation.PersonalOSNavHost
 import com.personalos.core.navigation.TopLevelDestination
+import com.personalos.ui.calendar.CalendarRoute
+import com.personalos.ui.growth.GrowthRoute
+import com.personalos.ui.home.HomeRoute
+import com.personalos.ui.profile.ProfileRoute
 
 @Composable
 fun PersonalOSApp(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    homeContent: @Composable () -> Unit = { HomeRoute() },
+    calendarContent: @Composable () -> Unit = { CalendarRoute() },
+    growthContent: @Composable () -> Unit = { GrowthRoute() },
+    profileContent: @Composable () -> Unit = {
+        ProfileRoute(
+            themeMode = themeMode,
+            onSelectThemeMode = onSelectThemeMode,
+        )
+    },
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -68,7 +84,13 @@ fun PersonalOSApp(
     ) { innerPadding ->
         PersonalOSNavHost(
             navController = navController,
+            themeMode = themeMode,
+            onSelectThemeMode = onSelectThemeMode,
             modifier = Modifier.padding(innerPadding),
+            homeContent = homeContent,
+            calendarContent = calendarContent,
+            growthContent = growthContent,
+            profileContent = profileContent,
         )
     }
 }

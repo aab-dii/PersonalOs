@@ -1,5 +1,7 @@
 package com.personalos.di
 
+import com.personalos.core.common.SystemTimeProvider
+import com.personalos.core.common.TimeProvider
 import com.personalos.data.repository.ActualActivityRepositoryImpl
 import com.personalos.data.repository.EventRepositoryImpl
 import com.personalos.data.repository.HabitRepositoryImpl
@@ -40,4 +42,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindTaskRepository(impl: TaskRepositoryImpl): TaskRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTimeProvider(impl: SystemTimeProvider): TimeProvider
 }

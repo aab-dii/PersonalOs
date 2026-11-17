@@ -45,6 +45,9 @@ interface HabitDao {
     @Upsert
     suspend fun upsertLog(entity: HabitLogEntity)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLog(entity: HabitLogEntity)
+
     @Query("SELECT * FROM habit_logs WHERE habit_id = :habitId AND date = :date LIMIT 1")
     suspend fun getLogForDate(
         habitId: String,
