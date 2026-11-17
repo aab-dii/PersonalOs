@@ -57,6 +57,17 @@ class DatabaseSchemaExportTest {
         assertTrue(content.contains("\"unique\": true"))
     }
 
+    @Test
+    fun exportedSchemaV4_existsAndDefinesHabitTablesAndUniqueDailyLogIndex() {
+        val content = readExportedSchema(version = 4)
+        assertTrue(content.contains("\"version\": 4"))
+        assertTrue(content.contains("\"tableName\": \"habits\""))
+        assertTrue(content.contains("\"tableName\": \"habit_target_history\""))
+        assertTrue(content.contains("\"tableName\": \"habit_logs\""))
+        assertTrue(content.contains("index_habit_logs_habit_id_date"))
+        assertTrue(content.contains("\"onDelete\": \"RESTRICT\""))
+    }
+
     private fun readExportedSchema(version: Int): String {
         val relativeSchemaPath =
             "schemas/com.personalos.data.local.database.PersonalOSDatabase/$version.json"

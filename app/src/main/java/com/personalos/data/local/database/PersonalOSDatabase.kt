@@ -5,10 +5,14 @@ import androidx.room.RoomDatabase
 import com.personalos.data.local.dao.ActualActivityDao
 import com.personalos.data.local.dao.AppMetadataDao
 import com.personalos.data.local.dao.EventDao
+import com.personalos.data.local.dao.HabitDao
 import com.personalos.data.local.dao.TimeBlockDao
 import com.personalos.data.local.entity.ActualActivityEntity
 import com.personalos.data.local.entity.AppMetadataEntity
 import com.personalos.data.local.entity.EventEntity
+import com.personalos.data.local.entity.HabitEntity
+import com.personalos.data.local.entity.HabitLogEntity
+import com.personalos.data.local.entity.HabitTargetHistoryEntity
 import com.personalos.data.local.entity.TimeBlockEntity
 
 @Database(
@@ -17,8 +21,11 @@ import com.personalos.data.local.entity.TimeBlockEntity
         TimeBlockEntity::class,
         EventEntity::class,
         ActualActivityEntity::class,
+        HabitEntity::class,
+        HabitTargetHistoryEntity::class,
+        HabitLogEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class PersonalOSDatabase : RoomDatabase() {
@@ -29,6 +36,8 @@ abstract class PersonalOSDatabase : RoomDatabase() {
     abstract fun eventDao(): EventDao
 
     abstract fun actualActivityDao(): ActualActivityDao
+
+    abstract fun habitDao(): HabitDao
 
     companion object {
         const val DATABASE_NAME = "personal_os.db"

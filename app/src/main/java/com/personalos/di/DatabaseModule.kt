@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.personalos.data.local.dao.ActualActivityDao
 import com.personalos.data.local.dao.AppMetadataDao
 import com.personalos.data.local.dao.EventDao
+import com.personalos.data.local.dao.HabitDao
 import com.personalos.data.local.dao.TimeBlockDao
 import com.personalos.data.local.database.PersonalOSDatabase
 import com.personalos.data.local.database.PersonalOSMigrations
@@ -33,6 +34,7 @@ object DatabaseModule {
             .addMigrations(
                 PersonalOSMigrations.MIGRATION_1_2,
                 PersonalOSMigrations.MIGRATION_2_3,
+                PersonalOSMigrations.MIGRATION_3_4,
             )
             .addCallback(
                 object : RoomDatabase.Callback() {
@@ -60,4 +62,8 @@ object DatabaseModule {
     @Provides
     fun provideActualActivityDao(database: PersonalOSDatabase): ActualActivityDao =
         database.actualActivityDao()
+
+    @Provides
+    fun provideHabitDao(database: PersonalOSDatabase): HabitDao =
+        database.habitDao()
 }

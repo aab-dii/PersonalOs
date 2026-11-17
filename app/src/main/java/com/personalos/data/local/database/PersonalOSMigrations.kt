@@ -102,4 +102,77 @@ object PersonalOSMigrations {
             )
         }
     }
+
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `habits` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `description` TEXT,
+                    `tracking_type` TEXT NOT NULL,
+                    `frequency` TEXT NOT NULL,
+                    `unit` TEXT,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_habits_is_archived` ON `habits` (`is_archived`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `habit_target_history` (
+                    `id` TEXT NOT NULL,
+                    `habit_id` TEXT NOT NULL,
+                    `target_value` REAL NOT NULL,
+                    `frequency` TEXT NOT NULL,
+                    `unit` TEXT,
+                    `effective_from` TEXT NOT NULL,
+                    `created_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`habit_id`) REFERENCES `habits`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_habit_target_history_habit_id_effective_from_created_at` " +
+                    "ON `habit_target_history` (`habit_id`, `effective_from`, `created_at`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `habit_logs` (
+                    `id` TEXT NOT NULL,
+                    `habit_id` TEXT NOT NULL,
+                    `target_history_id` TEXT NOT NULL,
+                    `date` TEXT NOT NULL,
+                    `recorded_value` REAL NOT NULL,
+                    `is_completed` INTEGER NOT NULL,
+                    `note` TEXT,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`habit_id`) REFERENCES `habits`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                    FOREIGN KEY(`target_history_id`) REFERENCES `habit_target_history`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_habit_logs_habit_id_date` ON `habit_logs` (`habit_id`, `date`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_habit_logs_date` ON `habit_logs` (`date`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_habit_logs_target_history_id` ON `habit_logs` (`target_history_id`)",
+            )
+        }
+    }
 }

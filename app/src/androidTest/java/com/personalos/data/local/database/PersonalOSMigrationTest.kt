@@ -137,6 +137,67 @@ class PersonalOSMigrationTest {
         }
     }
 
+    @Test
+    fun migrate3To4_preservesPriorTablesAndCreatesHabitTables() {
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO events (
+                    id, title, date, start_at, end_at, zone_id, status,
+                    location, note, created_at, updated_at
+                ) VALUES (
+                    'ev-v3', 'Carry Event', '2026-11-17', 1000, 2000, 'Asia/Makassar', 'SCHEDULED',
+                    NULL, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+        }
+
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            4,
+            true,
+            PersonalOSMigrations.MIGRATION_3_4,
+        ).use { db ->
+            db.query("SELECT id, title FROM events").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ev-v3", cursor.getString(0))
+                assertEquals("Carry Event", cursor.getString(1))
+            }
+
+            db.execSQL(
+                """
+                INSERT INTO habits (
+                    id, name, description, tracking_type, frequency, unit,
+                    is_archived, archived_at, created_at, updated_at
+                ) VALUES (
+                    'hab-1', 'Walk', NULL, 'DURATION', 'DAILY', 'min',
+                    0, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO habit_target_history (
+                    id, habit_id, target_value, frequency, unit, effective_from, created_at
+                ) VALUES (
+                    'th-1', 'hab-1', 30.0, 'DAILY', 'min', '2026-11-17', 1000
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO habit_logs (
+                    id, habit_id, target_history_id, date, recorded_value, is_completed,
+                    note, created_at, updated_at
+                ) VALUES (
+                    'hl-1', 'hab-1', 'th-1', '2026-11-17', 30.0, 1, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+        }
+    }
+
     private companion object {
         const val TEST_DB = "personal_os_migration_test.db"
     }
