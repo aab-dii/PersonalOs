@@ -1,0 +1,42 @@
+package com.personalos.di
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.personalos.data.local.dao.AppMetadataDao
+import com.personalos.data.local.database.PersonalOSDatabase
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+    @Provides
+    @Singleton
+    fun providePersonalOSDatabase(
+        @ApplicationContext context: Context,
+    ): PersonalOSDatabase {
+        return Room.databaseBuilder(
+            context,
+            PersonalOSDatabase::class.java,
+            PersonalOSDatabase.DATABASE_NAME,
+        ).addCallback(
+            object : RoomDatabase.Callback() {
+                override fun onOpen(db: SupportSQLiteDatabase) {
+                    super.onOpen(db)
+                    db.execSQL("PRAGMA foreign_keys = ON")
+                }
+            },
+        ).build()
+    }
+
+    @Provides
+    fun provideAppMetadataDao(database: PersonalOSDatabase): AppMetadataDao {
+        return database.appMetadataDao()
+    }
+}
