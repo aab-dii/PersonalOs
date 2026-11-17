@@ -5,7 +5,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.personalos.data.local.dao.AppMetadataDao
+import com.personalos.data.local.dao.TimeBlockDao
 import com.personalos.data.local.database.PersonalOSDatabase
+import com.personalos.data.local.database.PersonalOSMigrations
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -25,18 +27,26 @@ object DatabaseModule {
             context,
             PersonalOSDatabase::class.java,
             PersonalOSDatabase.DATABASE_NAME,
-        ).addCallback(
-            object : RoomDatabase.Callback() {
-                override fun onOpen(db: SupportSQLiteDatabase) {
-                    super.onOpen(db)
-                    db.execSQL("PRAGMA foreign_keys = ON")
-                }
-            },
-        ).build()
+        )
+            .addMigrations(PersonalOSMigrations.MIGRATION_1_2)
+            .addCallback(
+                object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        db.execSQL("PRAGMA foreign_keys = ON")
+                    }
+                },
+            )
+            .build()
     }
 
     @Provides
     fun provideAppMetadataDao(database: PersonalOSDatabase): AppMetadataDao {
         return database.appMetadataDao()
+    }
+
+    @Provides
+    fun provideTimeBlockDao(database: PersonalOSDatabase): TimeBlockDao {
+        return database.timeBlockDao()
     }
 }

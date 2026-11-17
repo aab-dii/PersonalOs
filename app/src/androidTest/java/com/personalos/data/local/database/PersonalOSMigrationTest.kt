@@ -35,6 +35,50 @@ class PersonalOSMigrationTest {
         }
     }
 
+    @Test
+    fun migrate1To2_preservesAppMetadataAndCreatesTimeBlocksTable() {
+        helper.createDatabase(TEST_DB, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO app_metadata (`key`, value, updated_at)
+                VALUES ('bootstrap', 'v1_data', 1794940200000)
+                """.trimIndent(),
+            )
+        }
+
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            2,
+            true,
+            PersonalOSMigrations.MIGRATION_1_2,
+        ).use { db ->
+            db.query("SELECT `key`, value FROM app_metadata").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("bootstrap", cursor.getString(0))
+                assertEquals("v1_data", cursor.getString(1))
+            }
+
+            db.execSQL(
+                """
+                INSERT INTO time_blocks (
+                    id, title, date, start_at, end_at, zone_id, status,
+                    task_id, habit_id, note, created_at, updated_at
+                ) VALUES (
+                    'tb-1', 'Deep Work', '2026-11-17', 1000, 2000, 'Asia/Makassar', 'PLANNED',
+                    NULL, NULL, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+
+            db.query("SELECT id, title, status FROM time_blocks").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("tb-1", cursor.getString(0))
+                assertEquals("Deep Work", cursor.getString(1))
+                assertEquals("PLANNED", cursor.getString(2))
+            }
+        }
+    }
+
     private companion object {
         const val TEST_DB = "personal_os_migration_test.db"
     }
