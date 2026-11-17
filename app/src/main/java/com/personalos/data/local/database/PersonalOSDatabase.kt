@@ -2,23 +2,33 @@ package com.personalos.data.local.database
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import com.personalos.data.local.dao.ActualActivityDao
 import com.personalos.data.local.dao.AppMetadataDao
+import com.personalos.data.local.dao.EventDao
 import com.personalos.data.local.dao.TimeBlockDao
+import com.personalos.data.local.entity.ActualActivityEntity
 import com.personalos.data.local.entity.AppMetadataEntity
+import com.personalos.data.local.entity.EventEntity
 import com.personalos.data.local.entity.TimeBlockEntity
 
 @Database(
     entities = [
         AppMetadataEntity::class,
         TimeBlockEntity::class,
+        EventEntity::class,
+        ActualActivityEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class PersonalOSDatabase : RoomDatabase() {
     abstract fun appMetadataDao(): AppMetadataDao
 
     abstract fun timeBlockDao(): TimeBlockDao
+
+    abstract fun eventDao(): EventDao
+
+    abstract fun actualActivityDao(): ActualActivityDao
 
     companion object {
         const val DATABASE_NAME = "personal_os.db"

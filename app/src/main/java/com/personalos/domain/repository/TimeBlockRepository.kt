@@ -1,5 +1,6 @@
 package com.personalos.domain.repository
 
+import com.personalos.domain.model.ActualActivity
 import com.personalos.domain.model.TimeBlock
 import com.personalos.domain.model.TimeBlockStatus
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,11 @@ interface TimeBlockRepository {
         targetStatus: TimeBlockStatus,
         nowMillis: Long,
     ): TimeBlock
+
+    suspend fun completeTimeBlock(
+        id: String,
+        nowMillis: Long,
+    ): ActualActivity
 
     suspend fun reschedule(
         id: String,

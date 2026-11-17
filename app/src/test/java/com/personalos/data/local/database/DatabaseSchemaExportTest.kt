@@ -46,6 +46,17 @@ class DatabaseSchemaExportTest {
         }
     }
 
+    @Test
+    fun exportedSchemaV3_existsAndDefinesEventsAndActualActivitiesTables() {
+        val content = readExportedSchema(version = 3)
+        assertTrue(content.contains("\"version\": 3"))
+        assertTrue(content.contains("\"tableName\": \"events\""))
+        assertTrue(content.contains("\"tableName\": \"actual_activities\""))
+        assertTrue(content.contains("\"onDelete\": \"SET NULL\""))
+        assertTrue(content.contains("index_actual_activities_time_block_id"))
+        assertTrue(content.contains("\"unique\": true"))
+    }
+
     private fun readExportedSchema(version: Int): String {
         val relativeSchemaPath =
             "schemas/com.personalos.data.local.database.PersonalOSDatabase/$version.json"

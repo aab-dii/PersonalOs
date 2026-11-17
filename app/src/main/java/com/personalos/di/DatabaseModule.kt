@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.personalos.data.local.dao.ActualActivityDao
 import com.personalos.data.local.dao.AppMetadataDao
+import com.personalos.data.local.dao.EventDao
 import com.personalos.data.local.dao.TimeBlockDao
 import com.personalos.data.local.database.PersonalOSDatabase
 import com.personalos.data.local.database.PersonalOSMigrations
@@ -28,7 +30,10 @@ object DatabaseModule {
             PersonalOSDatabase::class.java,
             PersonalOSDatabase.DATABASE_NAME,
         )
-            .addMigrations(PersonalOSMigrations.MIGRATION_1_2)
+            .addMigrations(
+                PersonalOSMigrations.MIGRATION_1_2,
+                PersonalOSMigrations.MIGRATION_2_3,
+            )
             .addCallback(
                 object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -41,12 +46,18 @@ object DatabaseModule {
     }
 
     @Provides
-    fun provideAppMetadataDao(database: PersonalOSDatabase): AppMetadataDao {
-        return database.appMetadataDao()
-    }
+    fun provideAppMetadataDao(database: PersonalOSDatabase): AppMetadataDao =
+        database.appMetadataDao()
 
     @Provides
-    fun provideTimeBlockDao(database: PersonalOSDatabase): TimeBlockDao {
-        return database.timeBlockDao()
-    }
+    fun provideTimeBlockDao(database: PersonalOSDatabase): TimeBlockDao =
+        database.timeBlockDao()
+
+    @Provides
+    fun provideEventDao(database: PersonalOSDatabase): EventDao =
+        database.eventDao()
+
+    @Provides
+    fun provideActualActivityDao(database: PersonalOSDatabase): ActualActivityDao =
+        database.actualActivityDao()
 }
