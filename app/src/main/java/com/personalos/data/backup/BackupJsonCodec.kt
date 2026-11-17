@@ -1,0 +1,538 @@
+package com.personalos.data.backup
+
+import com.personalos.domain.model.ActualActivity
+import com.personalos.domain.model.Event
+import com.personalos.domain.model.EventStatus
+import com.personalos.domain.model.Habit
+import com.personalos.domain.model.HabitFrequency
+import com.personalos.domain.model.HabitLog
+import com.personalos.domain.model.HabitTargetHistory
+import com.personalos.domain.model.HabitTrackingType
+import com.personalos.domain.model.Task
+import com.personalos.domain.model.TaskPriority
+import com.personalos.domain.model.TaskStatus
+import com.personalos.domain.model.TimeBlock
+import com.personalos.domain.model.TimeBlockStatus
+import com.personalos.domain.model.backup.BACKUP_FORMAT_ID
+import com.personalos.domain.model.backup.BackupPayload
+import com.personalos.domain.model.backup.BackupValidationResult
+import com.personalos.domain.model.backup.CURRENT_BACKUP_FORMAT_VERSION
+import com.personalos.domain.model.backup.LEGACY_BACKUP_FORMAT_VERSION
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class BackupJsonCodec @Inject constructor() {
+
+    fun encode(payload: BackupPayload): String {
+        val dto = BackupPayloadDto(
+            format = payload.format,
+            formatVersion = payload.formatVersion,
+            exportedAt = payload.exportedAt,
+            appSchemaVersion = payload.appSchemaVersion,
+            tasks = payload.tasks.map { it.toDto() },
+            timeBlocks = payload.timeBlocks.map { it.toDto() },
+            events = payload.events.map { it.toDto() },
+            actualActivities = payload.actualActivities.map { it.toDto() },
+            habits = payload.habits.map { it.toDto() },
+            habitTargetHistories = payload.habitTargetHistories.map { it.toDto() },
+            habitLogs = payload.habitLogs.map { it.toDto() },
+        )
+        return JsonValidationSupport.codecJson.encodeToString(dto)
+    }
+
+    fun decodeAndValidate(rawJson: String): BackupValidationResult {
+        val errors = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+
+        val root = JsonValidationSupport.parseRootObject(rawJson, errors)
+            ?: return BackupValidationResult.Invalid(errors)
+
+        val format = JsonValidationSupport.requireString(root, "format", errors, "backup root")
+        if (format != null && format != BACKUP_FORMAT_ID) {
+            errors += "Invalid format '$format'. Expected '$BACKUP_FORMAT_ID' (templates cannot be restored as backups)."
+        }
+
+        val version = JsonValidationSupport.requireInt(root, "formatVersion", errors, "backup root")
+        if (version != null) {
+            when {
+                version > CURRENT_BACKUP_FORMAT_VERSION -> {
+                    errors += "Unsupported future backup formatVersion: $version " +
+                        "(maximum supported is $CURRENT_BACKUP_FORMAT_VERSION)."
+                }
+                version < LEGACY_BACKUP_FORMAT_VERSION -> {
+                    errors += "Unsupported backup formatVersion: $version."
+                }
+            }
+        }
+
+        if (root["exportedAt"] == null) {
+            errors += "Missing required field 'exportedAt' in backup root."
+        }
+
+        if (errors.isNotEmpty()) {
+            return BackupValidationResult.Invalid(errors)
+        }
+
+        JsonValidationSupport.collectUnknownKeys(root, KNOWN_ROOT_KEYS, "backup root", warnings)
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["tasks"] as? JsonArray,
+            KNOWN_TASK_KEYS,
+            "tasks",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["timeBlocks"] as? JsonArray,
+            KNOWN_TIME_BLOCK_KEYS,
+            "timeBlocks",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["events"] as? JsonArray,
+            KNOWN_EVENT_KEYS,
+            "events",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["actualActivities"] as? JsonArray,
+            KNOWN_ACTIVITY_KEYS,
+            "actualActivities",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["habits"] as? JsonArray,
+            KNOWN_HABIT_KEYS,
+            "habits",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["habitTargetHistories"] as? JsonArray,
+            KNOWN_HABIT_TARGET_KEYS,
+            "habitTargetHistories",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["habitLogs"] as? JsonArray,
+            KNOWN_HABIT_LOG_KEYS,
+            "habitLogs",
+            warnings,
+        )
+
+        val dto = runCatching {
+            JsonValidationSupport.codecJson.decodeFromJsonElement<BackupPayloadDto>(root)
+        }.getOrElse { ex ->
+            return BackupValidationResult.Invalid(
+                listOf("Invalid backup field types or missing required properties: ${ex.message}"),
+            )
+        }
+
+        val migratedFrom = if (version == LEGACY_BACKUP_FORMAT_VERSION) {
+            warnings += "Migrated legacy backup formatVersion 0 to version $CURRENT_BACKUP_FORMAT_VERSION."
+            LEGACY_BACKUP_FORMAT_VERSION
+        } else {
+            null
+        }
+
+        val tasks = dto.tasks.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "tasks[$idx]: ${ex.message ?: "invalid task"}"
+                null
+            }
+        }
+        val timeBlocks = dto.timeBlocks.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain(defaultZoneId = "UTC") }.getOrElse { ex ->
+                errors += "timeBlocks[$idx]: ${ex.message ?: "invalid timeBlock"}"
+                null
+            }
+        }
+        val events = dto.events.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain(defaultZoneId = "UTC") }.getOrElse { ex ->
+                errors += "events[$idx]: ${ex.message ?: "invalid event"}"
+                null
+            }
+        }
+        val actualActivities = dto.actualActivities.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain(defaultZoneId = "UTC") }.getOrElse { ex ->
+                errors += "actualActivities[$idx]: ${ex.message ?: "invalid actualActivity"}"
+                null
+            }
+        }
+        val habits = dto.habits.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "habits[$idx]: ${ex.message ?: "invalid habit"}"
+                null
+            }
+        }
+        val histories = dto.habitTargetHistories.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "habitTargetHistories[$idx]: ${ex.message ?: "invalid target history"}"
+                null
+            }
+        }
+        val logs = dto.habitLogs.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "habitLogs[$idx]: ${ex.message ?: "invalid habit log"}"
+                null
+            }
+        }
+
+        JsonValidationSupport.findDuplicateIds(tasks.map { it.id }, "Task", errors)
+        JsonValidationSupport.findDuplicateIds(timeBlocks.map { it.id }, "TimeBlock", errors)
+        JsonValidationSupport.findDuplicateIds(events.map { it.id }, "Event", errors)
+        JsonValidationSupport.findDuplicateIds(actualActivities.map { it.id }, "ActualActivity", errors)
+        JsonValidationSupport.findDuplicateIds(habits.map { it.id }, "Habit", errors)
+        JsonValidationSupport.findDuplicateIds(histories.map { it.id }, "HabitTargetHistory", errors)
+        JsonValidationSupport.findDuplicateIds(logs.map { it.id }, "HabitLog", errors)
+
+        val taskIds = tasks.map { it.id }.toSet()
+        val timeBlockIds = timeBlocks.map { it.id }.toSet()
+        val habitIds = habits.map { it.id }.toSet()
+        val historyById = histories.associateBy { it.id }
+
+        timeBlocks.forEach { block ->
+            val taskId = block.taskId
+            if (taskId != null && taskId !in taskIds) {
+                errors += "TimeBlock '${block.id}' references missing taskId '$taskId'."
+            }
+        }
+
+        val seenActivityBlocks = HashSet<String>()
+        actualActivities.forEach { activity ->
+            val blockId = activity.timeBlockId
+            if (blockId != null) {
+                if (blockId !in timeBlockIds) {
+                    errors += "ActualActivity '${activity.id}' references missing timeBlockId '$blockId'."
+                } else if (!seenActivityBlocks.add(blockId)) {
+                    errors += "Duplicate ActualActivity reference to timeBlockId '$blockId'."
+                }
+            }
+        }
+
+        histories.forEach { history ->
+            if (history.habitId !in habitIds) {
+                errors += "HabitTargetHistory '${history.id}' references missing habitId '${history.habitId}'."
+            }
+        }
+
+        val seenHabitDates = HashSet<Pair<String, String>>()
+        logs.forEach { log ->
+            if (log.habitId !in habitIds) {
+                errors += "HabitLog '${log.id}' references missing habitId '${log.habitId}'."
+            }
+            val target = historyById[log.targetHistoryId]
+            if (target == null) {
+                errors += "HabitLog '${log.id}' references missing targetHistoryId '${log.targetHistoryId}'."
+            } else if (target.habitId != log.habitId) {
+                errors += "HabitLog '${log.id}' targetHistoryId '${log.targetHistoryId}' belongs to a different habit."
+            }
+            if (!seenHabitDates.add(log.habitId to log.date)) {
+                errors += "Duplicate HabitLog for habitId='${log.habitId}' and date='${log.date}'."
+            }
+        }
+
+        if (errors.isNotEmpty()) {
+            return BackupValidationResult.Invalid(errors)
+        }
+
+        return BackupValidationResult.Valid(
+            payload = BackupPayload(
+                format = BACKUP_FORMAT_ID,
+                formatVersion = CURRENT_BACKUP_FORMAT_VERSION,
+                exportedAt = dto.exportedAt,
+                appSchemaVersion = dto.appSchemaVersion,
+                timeBlocks = timeBlocks,
+                events = events,
+                actualActivities = actualActivities,
+                habits = habits,
+                habitTargetHistories = histories,
+                habitLogs = logs,
+                tasks = tasks,
+            ),
+            migratedFromVersion = migratedFrom,
+            warnings = warnings,
+        )
+    }
+
+    @Serializable
+    private data class BackupPayloadDto(
+        val format: String,
+        val formatVersion: Int,
+        val exportedAt: Long,
+        val appSchemaVersion: Int = 5,
+        val tasks: List<TaskDto> = emptyList(),
+        val timeBlocks: List<TimeBlockDto> = emptyList(),
+        val events: List<EventDto> = emptyList(),
+        val actualActivities: List<ActualActivityDto> = emptyList(),
+        val habits: List<HabitDto> = emptyList(),
+        val habitTargetHistories: List<HabitTargetHistoryDto> = emptyList(),
+        val habitLogs: List<HabitLogDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class TaskDto(
+        val id: String,
+        val title: String,
+        val description: String? = null,
+        val status: String = TaskStatus.NOT_STARTED.name,
+        val priority: String = TaskPriority.MEDIUM.name,
+        val deadlineDate: String? = null,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain(): Task = Task(
+            id = id,
+            title = title.trim(),
+            description = description?.trim()?.ifBlank { null },
+            status = TaskStatus.valueOf(status),
+            priority = TaskPriority.valueOf(priority),
+            deadlineDate = deadlineDate,
+            isArchived = isArchived,
+            archivedAt = archivedAt,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class TimeBlockDto(
+        val id: String,
+        val title: String,
+        val date: String,
+        val startAt: Long,
+        val endAt: Long,
+        val zoneId: String? = null,
+        val status: String = TimeBlockStatus.PLANNED.name,
+        val taskId: String? = null,
+        val habitId: String? = null,
+        val note: String? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain(defaultZoneId: String): TimeBlock = TimeBlock(
+            id = id,
+            title = title.trim(),
+            date = date,
+            startAt = startAt,
+            endAt = endAt,
+            zoneId = zoneId ?: defaultZoneId,
+            status = TimeBlockStatus.valueOf(status),
+            taskId = taskId,
+            habitId = habitId,
+            note = note?.trim()?.ifBlank { null },
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class EventDto(
+        val id: String,
+        val title: String,
+        val date: String,
+        val startAt: Long,
+        val endAt: Long,
+        val zoneId: String? = null,
+        val status: String = EventStatus.SCHEDULED.name,
+        val location: String? = null,
+        val note: String? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain(defaultZoneId: String): Event = Event(
+            id = id,
+            title = title.trim(),
+            date = date,
+            startAt = startAt,
+            endAt = endAt,
+            zoneId = zoneId ?: defaultZoneId,
+            status = EventStatus.valueOf(status),
+            location = location?.trim()?.ifBlank { null },
+            note = note?.trim()?.ifBlank { null },
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class ActualActivityDto(
+        val id: String,
+        val name: String,
+        val date: String,
+        val durationMillis: Long,
+        val startAt: Long? = null,
+        val endAt: Long? = null,
+        val zoneId: String? = null,
+        val category: String? = null,
+        val note: String? = null,
+        val timeBlockId: String? = null,
+        val taskId: String? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain(defaultZoneId: String): ActualActivity = ActualActivity(
+            id = id,
+            name = name.trim(),
+            date = date,
+            durationMillis = durationMillis,
+            startAt = startAt,
+            endAt = endAt,
+            zoneId = zoneId ?: defaultZoneId,
+            category = category?.trim()?.ifBlank { null },
+            note = note?.trim()?.ifBlank { null },
+            timeBlockId = timeBlockId,
+            taskId = taskId,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class HabitDto(
+        val id: String,
+        val name: String,
+        val description: String? = null,
+        val trackingType: String,
+        val frequency: String,
+        val unit: String? = null,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain(): Habit = Habit(
+            id = id,
+            name = name.trim(),
+            description = description?.trim()?.ifBlank { null },
+            trackingType = HabitTrackingType.valueOf(trackingType),
+            frequency = HabitFrequency.valueOf(frequency),
+            unit = unit?.trim()?.ifBlank { null },
+            isArchived = isArchived,
+            archivedAt = archivedAt,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class HabitTargetHistoryDto(
+        val id: String,
+        val habitId: String,
+        val targetValue: Double,
+        val frequency: String,
+        val unit: String? = null,
+        val effectiveFrom: String,
+        val createdAt: Long,
+    ) {
+        fun toDomain(): HabitTargetHistory = HabitTargetHistory(
+            id = id,
+            habitId = habitId,
+            targetValue = targetValue,
+            frequency = HabitFrequency.valueOf(frequency),
+            unit = unit?.trim()?.ifBlank { null },
+            effectiveFrom = effectiveFrom,
+            createdAt = createdAt,
+        )
+    }
+
+    @Serializable
+    private data class HabitLogDto(
+        val id: String,
+        val habitId: String,
+        val targetHistoryId: String,
+        val date: String,
+        val recordedValue: Double,
+        val isCompleted: Boolean,
+        val note: String? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain(): HabitLog = HabitLog(
+            id = id,
+            habitId = habitId,
+            targetHistoryId = targetHistoryId,
+            date = date,
+            recordedValue = recordedValue,
+            isCompleted = isCompleted,
+            note = note?.trim()?.ifBlank { null },
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+    }
+
+    private fun Task.toDto() = TaskDto(
+        id, title, description, status.name, priority.name, deadlineDate, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun TimeBlock.toDto() = TimeBlockDto(
+        id, title, date, startAt, endAt, zoneId, status.name, taskId, habitId, note, createdAt, updatedAt,
+    )
+
+    private fun Event.toDto() = EventDto(
+        id, title, date, startAt, endAt, zoneId, status.name, location, note, createdAt, updatedAt,
+    )
+
+    private fun ActualActivity.toDto() = ActualActivityDto(
+        id, name, date, durationMillis, startAt, endAt, zoneId, category, note, timeBlockId, taskId, createdAt, updatedAt,
+    )
+
+    private fun Habit.toDto() = HabitDto(
+        id, name, description, trackingType.name, frequency.name, unit, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun HabitTargetHistory.toDto() = HabitTargetHistoryDto(
+        id, habitId, targetValue, frequency.name, unit, effectiveFrom, createdAt,
+    )
+
+    private fun HabitLog.toDto() = HabitLogDto(
+        id, habitId, targetHistoryId, date, recordedValue, isCompleted, note, createdAt, updatedAt,
+    )
+
+    private companion object {
+        val KNOWN_ROOT_KEYS = setOf(
+            "format",
+            "formatVersion",
+            "exportedAt",
+            "appSchemaVersion",
+            "tasks",
+            "timeBlocks",
+            "events",
+            "actualActivities",
+            "habits",
+            "habitTargetHistories",
+            "habitLogs",
+        )
+        val KNOWN_TASK_KEYS = setOf(
+            "id", "title", "description", "status", "priority", "deadlineDate",
+            "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_TIME_BLOCK_KEYS = setOf(
+            "id", "title", "date", "startAt", "endAt", "zoneId", "status",
+            "taskId", "habitId", "note", "createdAt", "updatedAt",
+        )
+        val KNOWN_EVENT_KEYS = setOf(
+            "id", "title", "date", "startAt", "endAt", "zoneId", "status",
+            "location", "note", "createdAt", "updatedAt",
+        )
+        val KNOWN_ACTIVITY_KEYS = setOf(
+            "id", "name", "date", "durationMillis", "startAt", "endAt", "zoneId",
+            "category", "note", "timeBlockId", "taskId", "createdAt", "updatedAt",
+        )
+        val KNOWN_HABIT_KEYS = setOf(
+            "id", "name", "description", "trackingType", "frequency", "unit",
+            "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_HABIT_TARGET_KEYS = setOf(
+            "id", "habitId", "targetValue", "frequency", "unit", "effectiveFrom", "createdAt",
+        )
+        val KNOWN_HABIT_LOG_KEYS = setOf(
+            "id", "habitId", "targetHistoryId", "date", "recordedValue",
+            "isCompleted", "note", "createdAt", "updatedAt",
+        )
+    }
+}

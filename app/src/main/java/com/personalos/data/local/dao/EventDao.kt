@@ -26,6 +26,12 @@ interface EventDao {
         endDate: String,
     ): Flow<List<EventEntity>>
 
+    @Query("SELECT * FROM events ORDER BY date ASC, start_at ASC, created_at ASC")
+    suspend fun getAll(): List<EventEntity>
+
+    @Query("DELETE FROM events")
+    suspend fun deleteAll()
+
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun deleteById(id: String)
 }

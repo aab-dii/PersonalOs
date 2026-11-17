@@ -32,6 +32,12 @@ interface ActualActivityDao {
         endDate: String,
     ): Flow<List<ActualActivityEntity>>
 
+    @Query("SELECT * FROM actual_activities ORDER BY date ASC, created_at ASC")
+    suspend fun getAll(): List<ActualActivityEntity>
+
+    @Query("DELETE FROM actual_activities")
+    suspend fun deleteAll()
+
     @Query("DELETE FROM actual_activities WHERE id = :id")
     suspend fun deleteById(id: String)
 }

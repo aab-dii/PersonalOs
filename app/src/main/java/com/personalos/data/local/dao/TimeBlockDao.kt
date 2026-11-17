@@ -35,6 +35,12 @@ interface TimeBlockDao {
     @Query("SELECT * FROM time_blocks WHERE task_id IS NOT NULL ORDER BY date ASC, start_at ASC")
     fun observeLinkedTimeBlocks(): Flow<List<TimeBlockEntity>>
 
+    @Query("SELECT * FROM time_blocks ORDER BY date ASC, start_at ASC, created_at ASC")
+    suspend fun getAll(): List<TimeBlockEntity>
+
+    @Query("DELETE FROM time_blocks")
+    suspend fun deleteAll()
+
     @Query("DELETE FROM time_blocks WHERE id = :id")
     suspend fun deleteById(id: String)
 }

@@ -27,6 +27,12 @@ interface TaskDao {
     @Query("SELECT * FROM tasks ORDER BY is_archived ASC, created_at ASC")
     fun observeAllTasks(): Flow<List<TaskEntity>>
 
+    @Query("SELECT * FROM tasks ORDER BY created_at ASC")
+    suspend fun getAll(): List<TaskEntity>
+
+    @Query("DELETE FROM tasks")
+    suspend fun deleteAll()
+
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteById(id: String)
 }

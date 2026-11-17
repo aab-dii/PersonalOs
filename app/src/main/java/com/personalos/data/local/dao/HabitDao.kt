@@ -66,4 +66,22 @@ interface HabitDao {
         startDate: String,
         endDate: String,
     ): Flow<List<HabitLogEntity>>
+
+    @Query("SELECT * FROM habits ORDER BY created_at ASC")
+    suspend fun getAllHabits(): List<HabitEntity>
+
+    @Query("SELECT * FROM habit_target_history ORDER BY effective_from ASC, created_at ASC")
+    suspend fun getAllTargetHistories(): List<HabitTargetHistoryEntity>
+
+    @Query("SELECT * FROM habit_logs ORDER BY date ASC, created_at ASC")
+    suspend fun getAllLogs(): List<HabitLogEntity>
+
+    @Query("DELETE FROM habit_logs")
+    suspend fun deleteAllLogs()
+
+    @Query("DELETE FROM habit_target_history")
+    suspend fun deleteAllTargetHistories()
+
+    @Query("DELETE FROM habits")
+    suspend fun deleteAllHabits()
 }
