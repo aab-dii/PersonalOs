@@ -34,6 +34,13 @@ import com.personalos.domain.model.HabitTrackingType
 import com.personalos.domain.model.TaskPriority
 import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.TaskWithTimeBlocks
+import com.personalos.domain.model.growth.GoalStatus
+import com.personalos.domain.model.growth.GoalWithMilestones
+import com.personalos.domain.model.growth.LearningItem
+import com.personalos.domain.model.growth.LearningStatus
+import com.personalos.domain.model.growth.ReflectionTemplateType
+import com.personalos.domain.model.growth.SkillCompetency
+import com.personalos.domain.model.growth.SkillProficiencyLevel
 import com.personalos.ui.components.EmptySectionCard
 import com.personalos.ui.components.SectionHeader
 import com.personalos.ui.components.SegmentedPillRow
@@ -67,6 +74,29 @@ fun GrowthRoute(
             }
         },
         onArchiveTask = viewModel::archiveTask,
+        onCreateGoal = viewModel::createGoal,
+        onUpdateGoalStatus = viewModel::updateGoalStatus,
+        onArchiveGoal = viewModel::archiveGoal,
+        onAddMilestone = { goalId, title -> viewModel.addMilestone(goalId, title) },
+        onToggleMilestone = viewModel::toggleMilestone,
+        onCreateJournal = { title, content, mood, domainId ->
+            viewModel.createJournalEntry(title, content, mood, domainId)
+        },
+        onArchiveJournal = viewModel::archiveJournalEntry,
+        onCreateReflection = { type, title, response, domainId ->
+            viewModel.createReflection(type, title, response, domainId)
+        },
+        onArchiveReflection = viewModel::archiveReflection,
+        onCreateLearning = { topic, resource, notes, domainId ->
+            viewModel.createLearningItem(topic, resource, notes, lifeDomainId = domainId)
+        },
+        onUpdateLearningProgress = viewModel::updateLearningProgress,
+        onArchiveLearning = viewModel::archiveLearningItem,
+        onCreateSkill = { name, level, notes, domainId ->
+            viewModel.createSkill(name, level, notes, lifeDomainId = domainId)
+        },
+        onUpdateSkillLevel = viewModel::updateSkillLevel,
+        onArchiveSkill = viewModel::archiveSkill,
         onClearMessages = viewModel::clearMessages,
         modifier = modifier,
     )
@@ -107,6 +137,21 @@ fun GrowthScreen(
         endHm: String,
     ) -> Unit,
     onArchiveTask: (String) -> Unit,
+    onCreateGoal: (title: String, description: String?, targetDate: String?, lifeDomainId: String?) -> Unit = { _, _, _, _ -> },
+    onUpdateGoalStatus: (String, GoalStatus) -> Unit = { _, _ -> },
+    onArchiveGoal: (String) -> Unit = {},
+    onAddMilestone: (goalId: String, title: String) -> Unit = { _, _ -> },
+    onToggleMilestone: (String) -> Unit = {},
+    onCreateJournal: (title: String?, content: String, moodTag: String?, lifeDomainId: String?) -> Unit = { _, _, _, _ -> },
+    onArchiveJournal: (String) -> Unit = {},
+    onCreateReflection: (ReflectionTemplateType, String, String, String?) -> Unit = { _, _, _, _ -> },
+    onArchiveReflection: (String) -> Unit = {},
+    onCreateLearning: (topic: String, resource: String?, notes: String?, lifeDomainId: String?) -> Unit = { _, _, _, _ -> },
+    onUpdateLearningProgress: (String, LearningStatus, Int) -> Unit = { _, _, _ -> },
+    onArchiveLearning: (String) -> Unit = {},
+    onCreateSkill: (name: String, level: SkillProficiencyLevel, notes: String?, lifeDomainId: String?) -> Unit = { _, _, _, _ -> },
+    onUpdateSkillLevel: (String, SkillProficiencyLevel) -> Unit = { _, _ -> },
+    onArchiveSkill: (String) -> Unit = {},
     onClearMessages: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -116,9 +161,18 @@ fun GrowthScreen(
 
     var showCreateHabit by remember { mutableStateOf(false) }
     var showCreateTask by remember { mutableStateOf(false) }
+    var showCreateGoal by remember { mutableStateOf(false) }
+    var addMilestoneForGoal by remember { mutableStateOf<GoalWithMilestones?>(null) }
+    var showCreateJournal by remember { mutableStateOf(false) }
+    var showCreateReflection by remember { mutableStateOf(false) }
+    var showCreateLearning by remember { mutableStateOf(false) }
+    var editLearningItem by remember { mutableStateOf<LearningItem?>(null) }
+    var showCreateSkill by remember { mutableStateOf(false) }
+    var editSkill by remember { mutableStateOf<SkillCompetency?>(null) }
     var scheduleForTask by remember { mutableStateOf<TaskWithTimeBlocks?>(null) }
     var editTargetHabit by remember { mutableStateOf<HabitItemUi?>(null) }
     var logNumericHabit by remember { mutableStateOf<HabitItemUi?>(null) }
+    val domainsById = remember(state.lifeDomains) { state.lifeDomains.associateBy { it.id } }
 
     LazyColumn(
         modifier = modifier
@@ -140,14 +194,27 @@ fun GrowthScreen(
         }
 
         item {
-            SegmentedPillRow(
-                options = listOf(
-                    GrowthSection.HABITS to "Habits",
-                    GrowthSection.TASKS to "Tasks",
-                ),
-                selected = state.selectedSection,
-                onSelect = onSelectSection,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.space8)) {
+                SegmentedPillRow(
+                    options = listOf(
+                        GrowthSection.HABITS to "Habits",
+                        GrowthSection.TASKS to "Tasks",
+                        GrowthSection.GOALS to "Goals",
+                    ),
+                    selected = state.selectedSection,
+                    onSelect = onSelectSection,
+                )
+                SegmentedPillRow(
+                    options = listOf(
+                        GrowthSection.JOURNAL to "Journal",
+                        GrowthSection.REFLECTION to "Reflection",
+                        GrowthSection.LEARNING to "Learning",
+                        GrowthSection.SKILLS to "Skills",
+                    ),
+                    selected = state.selectedSection,
+                    onSelect = onSelectSection,
+                )
+            }
         }
 
         state.errorMessage?.let { error ->
@@ -155,6 +222,28 @@ fun GrowthScreen(
                 SoftMinimalCard(containerColor = colors.categoryNotes) {
                     Text(text = error, style = typography.body, color = colors.textPrimary)
                     SoftSecondaryButton(text = "Dismiss", onClick = onClearMessages)
+                }
+            }
+        }
+
+        state.statusMessage?.let { status ->
+            item {
+                SoftMinimalCard(containerColor = colors.categoryWellbeing) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = status,
+                            style = typography.body,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onClearMessages) {
+                            Text("OK")
+                        }
+                    }
                 }
             }
         }
@@ -170,60 +259,110 @@ fun GrowthScreen(
                     CircularProgressIndicator(color = colors.primary)
                 }
             }
-        } else if (state.selectedSection == GrowthSection.HABITS) {
-            item {
-                SoftPrimaryButton(
-                    text = "+ New Habit",
-                    onClick = { showCreateHabit = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (state.habits.isEmpty()) {
-                item {
-                    EmptySectionCard(
-                        title = "No active habits yet",
-                        message = "Create binary, quantity, or duration habits without streak pressure.",
-                    )
-                }
-            } else {
-                items(state.habits, key = { it.habit.id }) { item ->
-                    HabitCard(
-                        item = item,
-                        onCheckIn = {
-                            if (item.habit.trackingType == HabitTrackingType.BINARY) {
-                                val nextVal = if (item.todayLog?.isCompleted == true) 0.0 else 1.0
-                                onRecordHabitProgress(item.habit.id, nextVal)
-                            } else {
-                                logNumericHabit = item
-                            }
-                        },
-                        onEditTarget = { editTargetHabit = item },
-                        onArchive = { onArchiveHabit(item.habit.id) },
-                    )
-                }
-            }
         } else {
-            item {
-                SoftPrimaryButton(
-                    text = "+ New Task",
-                    onClick = { showCreateTask = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (state.tasks.isEmpty()) {
-                item {
-                    EmptySectionCard(
-                        title = "No active tasks",
-                        message = "Capture tasks lightly and plan them in one or more TimeBlocks when ready.",
+            when (state.selectedSection) {
+                GrowthSection.HABITS -> {
+                    item {
+                        SoftPrimaryButton(
+                            text = "+ New Habit",
+                            onClick = { showCreateHabit = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (state.habits.isEmpty()) {
+                        item {
+                            EmptySectionCard(
+                                title = "No active habits yet",
+                                message = "Create binary, quantity, or duration habits without streak pressure.",
+                            )
+                        }
+                    } else {
+                        items(state.habits, key = { it.habit.id }) { item ->
+                            HabitCard(
+                                item = item,
+                                onCheckIn = {
+                                    if (item.habit.trackingType == HabitTrackingType.BINARY) {
+                                        val nextVal = if (item.todayLog?.isCompleted == true) 0.0 else 1.0
+                                        onRecordHabitProgress(item.habit.id, nextVal)
+                                    } else {
+                                        logNumericHabit = item
+                                    }
+                                },
+                                onEditTarget = { editTargetHabit = item },
+                                onArchive = { onArchiveHabit(item.habit.id) },
+                            )
+                        }
+                    }
+                }
+                GrowthSection.TASKS -> {
+                    item {
+                        SoftPrimaryButton(
+                            text = "+ New Task",
+                            onClick = { showCreateTask = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (state.tasks.isEmpty()) {
+                        item {
+                            EmptySectionCard(
+                                title = "No active tasks",
+                                message = "Capture tasks lightly and plan them in one or more TimeBlocks when ready.",
+                            )
+                        }
+                    } else {
+                        items(state.tasks, key = { it.task.id }) { taskWithBlocks ->
+                            TaskCard(
+                                item = taskWithBlocks,
+                                onUpdateStatus = { status -> onUpdateTaskStatus(taskWithBlocks.task.id, status) },
+                                onScheduleBlock = { scheduleForTask = taskWithBlocks },
+                                onArchive = { onArchiveTask(taskWithBlocks.task.id) },
+                            )
+                        }
+                    }
+                }
+                GrowthSection.GOALS -> {
+                    goalsSectionItems(
+                        goals = state.goals,
+                        domainsById = domainsById,
+                        onNewGoal = { showCreateGoal = true },
+                        onAddMilestone = { addMilestoneForGoal = it },
+                        onToggleMilestone = onToggleMilestone,
+                        onUpdateGoalStatus = onUpdateGoalStatus,
+                        onArchiveGoal = onArchiveGoal,
                     )
                 }
-            } else {
-                items(state.tasks, key = { it.task.id }) { taskWithBlocks ->
-                    TaskCard(
-                        item = taskWithBlocks,
-                        onUpdateStatus = { status -> onUpdateTaskStatus(taskWithBlocks.task.id, status) },
-                        onScheduleBlock = { scheduleForTask = taskWithBlocks },
-                        onArchive = { onArchiveTask(taskWithBlocks.task.id) },
+                GrowthSection.JOURNAL -> {
+                    journalSectionItems(
+                        entries = state.journalEntries,
+                        domainsById = domainsById,
+                        onNewEntry = { showCreateJournal = true },
+                        onArchiveEntry = onArchiveJournal,
+                    )
+                }
+                GrowthSection.REFLECTION -> {
+                    reflectionSectionItems(
+                        reflections = state.reflections,
+                        domainsById = domainsById,
+                        onNewReflection = { showCreateReflection = true },
+                        onArchiveReflection = onArchiveReflection,
+                    )
+                }
+                GrowthSection.LEARNING -> {
+                    learningSectionItems(
+                        items = state.learningItems,
+                        domainsById = domainsById,
+                        onNewLearning = { showCreateLearning = true },
+                        onUpdateItem = { editLearningItem = it },
+                        onArchiveItem = onArchiveLearning,
+                    )
+                }
+                GrowthSection.SKILLS -> {
+                    skillsSectionItems(
+                        skills = state.skills,
+                        domainsById = domainsById,
+                        onNewSkill = { showCreateSkill = true },
+                        onEditLevel = { editSkill = it },
+                        onArchiveSkill = onArchiveSkill,
                     )
                 }
             }
@@ -285,6 +424,94 @@ fun GrowthScreen(
             onConfirm = { title, date, startHm, endHm ->
                 onScheduleTimeBlockForTask(taskWithBlocks.task.id, title, date, startHm, endHm)
                 scheduleForTask = null
+            },
+        )
+    }
+
+    if (showCreateGoal) {
+        GoalCreateDialog(
+            domains = state.lifeDomains,
+            onDismiss = { showCreateGoal = false },
+            onConfirm = { title, description, targetDate, domainId ->
+                onCreateGoal(title, description, targetDate, domainId)
+                showCreateGoal = false
+            },
+        )
+    }
+
+    addMilestoneForGoal?.let { goalItem ->
+        MilestoneCreateDialog(
+            goalTitle = goalItem.goal.title,
+            onDismiss = { addMilestoneForGoal = null },
+            onConfirm = { title ->
+                onAddMilestone(goalItem.goal.id, title)
+                addMilestoneForGoal = null
+            },
+        )
+    }
+
+    if (showCreateJournal) {
+        JournalCreateDialog(
+            domains = state.lifeDomains,
+            onDismiss = { showCreateJournal = false },
+            onConfirm = { title, content, mood, domainId ->
+                onCreateJournal(title, content, mood, domainId)
+                showCreateJournal = false
+            },
+        )
+    }
+
+    if (showCreateReflection) {
+        ReflectionCreateDialog(
+            domains = state.lifeDomains,
+            onDismiss = { showCreateReflection = false },
+            onConfirm = { type, title, response, domainId ->
+                onCreateReflection(type, title, response, domainId)
+                showCreateReflection = false
+            },
+        )
+    }
+
+    if (showCreateLearning) {
+        LearningCreateDialog(
+            domains = state.lifeDomains,
+            onDismiss = { showCreateLearning = false },
+            onConfirm = { topic, resource, notes, domainId ->
+                onCreateLearning(topic, resource, notes, domainId)
+                showCreateLearning = false
+            },
+        )
+    }
+
+    editLearningItem?.let { item ->
+        LearningUpdateDialog(
+            item = item,
+            onDismiss = { editLearningItem = null },
+            onConfirm = { status, progress ->
+                onUpdateLearningProgress(item.id, status, progress)
+                editLearningItem = null
+            },
+        )
+    }
+
+    if (showCreateSkill) {
+        SkillCreateDialog(
+            domains = state.lifeDomains,
+            onDismiss = { showCreateSkill = false },
+            onConfirm = { name, level, notes, domainId ->
+                onCreateSkill(name, level, notes, domainId)
+                showCreateSkill = false
+            },
+        )
+    }
+
+    editSkill?.let { skill ->
+        SkillLevelDialog(
+            skill = skill,
+            onDismiss = { editSkill = null },
+            onConfirm = { level ->
+                onUpdateSkillLevel(skill.id, level)
+                editSkill = null
             },
         )
     }

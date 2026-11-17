@@ -12,9 +12,23 @@ import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.TaskWithTimeBlocks
 import com.personalos.domain.model.TimeBlock
 import com.personalos.domain.model.TimeBlockStatus
+import com.personalos.domain.model.growth.Goal
+import com.personalos.domain.model.growth.GoalStatus
+import com.personalos.domain.model.growth.GoalWithMilestones
+import com.personalos.domain.model.growth.JournalEntry
+import com.personalos.domain.model.growth.LearningItem
+import com.personalos.domain.model.growth.LearningStatus
+import com.personalos.domain.model.growth.LifeDomain
+import com.personalos.domain.model.growth.Milestone
+import com.personalos.domain.model.growth.PersonalValue
+import com.personalos.domain.model.growth.ReflectionEntry
+import com.personalos.domain.model.growth.SkillCompetency
+import com.personalos.domain.model.growth.SkillProficiencyLevel
+import com.personalos.domain.model.growth.SuggestedLifeDomains
 import com.personalos.domain.repository.ActualActivityRepository
 import com.personalos.domain.repository.EventRepository
 import com.personalos.domain.repository.HabitRepository
+import com.personalos.domain.repository.P3GrowthRepository
 import com.personalos.domain.repository.TaskRepository
 import com.personalos.domain.repository.TimeBlockRepository
 import kotlinx.coroutines.Dispatchers
@@ -330,5 +344,165 @@ class FakeTaskRepository(
     override suspend fun scheduleTimeBlockForTask(taskId: String, timeBlock: TimeBlock): TimeBlock {
         timeBlockRepo.upsert(timeBlock)
         return timeBlock
+    }
+}
+
+class FakeP3GrowthRepository : P3GrowthRepository {
+    val vision = MutableStateFlow("")
+    val values = MutableStateFlow<List<PersonalValue>>(emptyList())
+    val domains = MutableStateFlow<List<LifeDomain>>(emptyList())
+    val goals = MutableStateFlow<List<Goal>>(emptyList())
+    val milestones = MutableStateFlow<List<Milestone>>(emptyList())
+    val journals = MutableStateFlow<List<JournalEntry>>(emptyList())
+    val reflections = MutableStateFlow<List<ReflectionEntry>>(emptyList())
+    val learningItems = MutableStateFlow<List<LearningItem>>(emptyList())
+    val skills = MutableStateFlow<List<SkillCompetency>>(emptyList())
+
+    override fun observeLifeVision(): Flow<String> = vision
+
+    override suspend fun saveLifeVision(statement: String, nowMillis: Long) {
+        vision.value = statement.trim()
+    }
+
+    override fun observeActivePersonalValues(): Flow<List<PersonalValue>> =
+        values.map { list -> list.filter { !it.isArchived } }
+
+    override suspend fun upsertPersonalValue(value: PersonalValue) {
+        values.value = values.value.filterNot { it.id == value.id } + value
+    }
+
+    override suspend fun archivePersonalValue(id: String, nowMillis: Long) {
+        values.value = values.value.map { if (it.id == id) it.archive(nowMillis) else it }
+    }
+
+    override fun observeActiveLifeDomains(): Flow<List<LifeDomain>> =
+        domains.map { list -> list.filter { !it.isArchived } }
+
+    override suspend fun upsertLifeDomain(domain: LifeDomain) {
+        domains.value = domains.value.filterNot { it.id == domain.id } + domain
+    }
+
+    override suspend fun seedSuggestedLifeDomains(nowMillis: Long): Int {
+        val existingNames = domains.value.map { it.name.trim().lowercase() }.toMutableSet()
+        var added = 0
+        SuggestedLifeDomains.NAMES.forEachIndexed { idx, name ->
+            if (name.lowercase() !in existingNames) {
+                upsertLifeDomain(
+                    LifeDomain(
+                        id = "seed-dom-$idx",
+                        name = name,
+                        sortOrder = idx,
+                        createdAt = nowMillis,
+                        updatedAt = nowMillis,
+                    ),
+                )
+                existingNames += name.lowercase()
+                added++
+            }
+        }
+        return added
+    }
+
+    override suspend fun archiveLifeDomain(id: String, nowMillis: Long) {
+        domains.value = domains.value.map { if (it.id == id) it.archive(nowMillis) else it }
+    }
+
+    override fun observeActiveGoalsWithMilestones(): Flow<List<GoalWithMilestones>> =
+        combine(goals, milestones) { gList, mList ->
+            gList.filter { !it.isArchived }.map { goal ->
+                GoalWithMilestones(goal, mList.filter { it.goalId == goal.id })
+            }
+        }
+
+    override suspend fun upsertGoal(goal: Goal) {
+        goals.value = goals.value.filterNot { it.id == goal.id } + goal
+    }
+
+    override suspend fun updateGoalStatus(goalId: String, status: GoalStatus, nowMillis: Long) {
+        goals.value = goals.value.map {
+            if (it.id == goalId) it.copy(status = status, updatedAt = nowMillis) else it
+        }
+    }
+
+    override suspend fun archiveGoal(goalId: String, nowMillis: Long) {
+        goals.value = goals.value.map { if (it.id == goalId) it.archive(nowMillis) else it }
+    }
+
+    override suspend fun upsertMilestone(milestone: Milestone) {
+        milestones.value = milestones.value.filterNot { it.id == milestone.id } + milestone
+    }
+
+    override suspend fun toggleMilestoneCompleted(milestoneId: String, nowMillis: Long) {
+        milestones.value = milestones.value.map { ms ->
+            if (ms.id == milestoneId) {
+                val done = !ms.isCompleted
+                ms.copy(isCompleted = done, completedAt = if (done) nowMillis else null, updatedAt = nowMillis)
+            } else {
+                ms
+            }
+        }
+    }
+
+    override fun observeActiveJournalEntries(): Flow<List<JournalEntry>> =
+        journals.map { list -> list.filter { !it.isArchived } }
+
+    override suspend fun upsertJournalEntry(entry: JournalEntry) {
+        journals.value = journals.value.filterNot { it.id == entry.id } + entry
+    }
+
+    override suspend fun archiveJournalEntry(id: String, nowMillis: Long) {
+        journals.value = journals.value.map { if (it.id == id) it.archive(nowMillis) else it }
+    }
+
+    override fun observeActiveReflections(): Flow<List<ReflectionEntry>> =
+        reflections.map { list -> list.filter { !it.isArchived } }
+
+    override suspend fun upsertReflectionEntry(entry: ReflectionEntry) {
+        reflections.value = reflections.value.filterNot { it.id == entry.id } + entry
+    }
+
+    override suspend fun archiveReflectionEntry(id: String, nowMillis: Long) {
+        reflections.value = reflections.value.map { if (it.id == id) it.archive(nowMillis) else it }
+    }
+
+    override fun observeActiveLearningItems(): Flow<List<LearningItem>> =
+        learningItems.map { list -> list.filter { !it.isArchived } }
+
+    override suspend fun upsertLearningItem(item: LearningItem) {
+        learningItems.value = learningItems.value.filterNot { it.id == item.id } + item
+    }
+
+    override suspend fun updateLearningProgress(
+        itemId: String,
+        status: LearningStatus,
+        progressPercent: Int,
+        nowMillis: Long,
+    ) {
+        learningItems.value = learningItems.value.map { item ->
+            if (item.id == itemId) {
+                item.copy(status = status, progressPercent = progressPercent.coerceIn(0, 100), updatedAt = nowMillis)
+            } else {
+                item
+            }
+        }
+    }
+
+    override suspend fun archiveLearningItem(id: String, nowMillis: Long) {
+        learningItems.value = learningItems.value.map { if (it.id == id) it.archive(nowMillis) else it }
+    }
+
+    override fun observeActiveSkills(): Flow<List<SkillCompetency>> =
+        skills.map { list -> list.filter { !it.isArchived } }
+
+    override suspend fun upsertSkill(skill: SkillCompetency) {
+        skills.value = skills.value.filterNot { it.id == skill.id } + skill
+    }
+
+    override suspend fun updateSkillLevel(skillId: String, level: SkillProficiencyLevel, nowMillis: Long) {
+        skills.value = skills.value.map { if (it.id == skillId) it.copy(level = level, updatedAt = nowMillis) else it }
+    }
+
+    override suspend fun archiveSkill(id: String, nowMillis: Long) {
+        skills.value = skills.value.map { if (it.id == id) it.archive(nowMillis) else it }
     }
 }

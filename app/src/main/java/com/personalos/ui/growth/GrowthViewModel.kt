@@ -16,7 +16,20 @@ import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.TaskWithTimeBlocks
 import com.personalos.domain.model.TimeBlock
 import com.personalos.domain.model.TimeBlockStatus
+import com.personalos.domain.model.growth.Goal
+import com.personalos.domain.model.growth.GoalStatus
+import com.personalos.domain.model.growth.GoalWithMilestones
+import com.personalos.domain.model.growth.JournalEntry
+import com.personalos.domain.model.growth.LearningItem
+import com.personalos.domain.model.growth.LearningStatus
+import com.personalos.domain.model.growth.LifeDomain
+import com.personalos.domain.model.growth.Milestone
+import com.personalos.domain.model.growth.ReflectionEntry
+import com.personalos.domain.model.growth.ReflectionTemplateType
+import com.personalos.domain.model.growth.SkillCompetency
+import com.personalos.domain.model.growth.SkillProficiencyLevel
 import com.personalos.domain.repository.HabitRepository
+import com.personalos.domain.repository.P3GrowthRepository
 import com.personalos.domain.repository.TaskRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,6 +45,11 @@ import javax.inject.Inject
 enum class GrowthSection {
     HABITS,
     TASKS,
+    GOALS,
+    JOURNAL,
+    REFLECTION,
+    LEARNING,
+    SKILLS,
 }
 
 data class HabitItemUi(
@@ -40,12 +58,33 @@ data class HabitItemUi(
     val todayLog: HabitLog?,
 )
 
+private data class P1GrowthData(
+    val habits: List<Pair<Habit, List<HabitTargetHistory>>>,
+    val logs: List<HabitLog>,
+    val tasks: List<TaskWithTimeBlocks>,
+)
+
+private data class P3GrowthData(
+    val lifeDomains: List<LifeDomain>,
+    val goals: List<GoalWithMilestones>,
+    val journalEntries: List<JournalEntry>,
+    val reflections: List<ReflectionEntry>,
+    val learningItems: List<LearningItem>,
+    val skills: List<SkillCompetency>,
+)
+
 data class GrowthUiState(
     val isLoading: Boolean = true,
     val selectedSection: GrowthSection = GrowthSection.HABITS,
     val selectedDate: String = "",
     val habits: List<HabitItemUi> = emptyList(),
     val tasks: List<TaskWithTimeBlocks> = emptyList(),
+    val lifeDomains: List<LifeDomain> = emptyList(),
+    val goals: List<GoalWithMilestones> = emptyList(),
+    val journalEntries: List<JournalEntry> = emptyList(),
+    val reflections: List<ReflectionEntry> = emptyList(),
+    val learningItems: List<LearningItem> = emptyList(),
+    val skills: List<SkillCompetency> = emptyList(),
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 )
@@ -55,6 +94,7 @@ data class GrowthUiState(
 class GrowthViewModel @Inject constructor(
     private val habitRepository: HabitRepository,
     private val taskRepository: TaskRepository,
+    private val p3GrowthRepository: P3GrowthRepository,
     private val timeProvider: TimeProvider,
 ) : ViewModel() {
 
@@ -78,28 +118,49 @@ class GrowthViewModel @Inject constructor(
         habitRepository.observeLogsByDate(date)
     }
 
-    val uiState: StateFlow<GrowthUiState> = combine(
-        sectionFlow,
-        selectedDateFlow,
+    private val p1DataFlow = combine(
         habitsWithTargetsFlow,
         logsFlow,
         taskRepository.observeActiveTasksWithTimeBlocks(),
-        errorFlow,
-        statusFlow,
-    ) { values ->
-        val section = values[0] as GrowthSection
-        val date = values[1] as String
-        @Suppress("UNCHECKED_CAST")
-        val habitPairs = values[2] as List<Pair<Habit, List<HabitTargetHistory>>>
-        @Suppress("UNCHECKED_CAST")
-        val logs = values[3] as List<HabitLog>
-        @Suppress("UNCHECKED_CAST")
-        val tasks = values[4] as List<TaskWithTimeBlocks>
-        val error = values[5] as String?
-        val status = values[6] as String?
+    ) { habits, logs, tasks ->
+        P1GrowthData(habits = habits, logs = logs, tasks = tasks)
+    }
 
-        val logsByHabit = logs.associateBy { it.habitId }
-        val habitItems = habitPairs.map { (habit, history) ->
+    private val p3CoreFlow = combine(
+        p3GrowthRepository.observeActiveLifeDomains(),
+        p3GrowthRepository.observeActiveGoalsWithMilestones(),
+        p3GrowthRepository.observeActiveJournalEntries(),
+    ) { domains, goals, journals ->
+        Triple(domains, goals, journals)
+    }
+
+    private val p3DataFlow = combine(
+        p3CoreFlow,
+        p3GrowthRepository.observeActiveReflections(),
+        p3GrowthRepository.observeActiveLearningItems(),
+        p3GrowthRepository.observeActiveSkills(),
+    ) { core, reflections, learning, skills ->
+        P3GrowthData(
+            lifeDomains = core.first,
+            goals = core.second,
+            journalEntries = core.third,
+            reflections = reflections,
+            learningItems = learning,
+            skills = skills,
+        )
+    }
+
+    private val messagesFlow = combine(errorFlow, statusFlow) { err, status -> err to status }
+
+    val uiState: StateFlow<GrowthUiState> = combine(
+        sectionFlow,
+        selectedDateFlow,
+        p1DataFlow,
+        p3DataFlow,
+        messagesFlow,
+    ) { section, date, p1, p3, messages ->
+        val logsByHabit = p1.logs.associateBy { it.habitId }
+        val habitItems = p1.habits.map { (habit, history) ->
             HabitItemUi(
                 habit = habit,
                 effectiveTarget = HabitTargetHistory.resolveEffectiveTarget(history, date),
@@ -112,9 +173,15 @@ class GrowthViewModel @Inject constructor(
             selectedSection = section,
             selectedDate = date,
             habits = habitItems,
-            tasks = tasks,
-            errorMessage = error,
-            statusMessage = status,
+            tasks = p1.tasks,
+            lifeDomains = p3.lifeDomains,
+            goals = p3.goals,
+            journalEntries = p3.journalEntries,
+            reflections = p3.reflections,
+            learningItems = p3.learningItems,
+            skills = p3.skills,
+            errorMessage = messages.first,
+            statusMessage = messages.second,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -325,6 +392,319 @@ class GrowthViewModel @Inject constructor(
                 errorFlow.value = null
             }.onFailure { err ->
                 errorFlow.value = err.message ?: "Unable to archive Task"
+            }
+        }
+    }
+
+    fun createGoal(
+        title: String,
+        description: String? = null,
+        targetDate: String? = null,
+        lifeDomainId: String? = null,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val now = timeProvider.nowMillis()
+                val normalizedTarget = targetDate?.trim()?.ifBlank { null }
+                if (normalizedTarget != null) {
+                    DateTimeUtils.parseIsoDate(normalizedTarget)
+                }
+                p3GrowthRepository.upsertGoal(
+                    Goal(
+                        id = IdGenerator.newId(),
+                        title = title.trim(),
+                        description = description?.trim()?.ifBlank { null },
+                        lifeDomainId = lifeDomainId,
+                        targetDate = normalizedTarget,
+                        status = GoalStatus.ACTIVE,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }.onSuccess {
+                statusFlow.value = "Goal created"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to create Goal"
+            }
+        }
+    }
+
+    fun updateGoalStatus(goalId: String, status: GoalStatus) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.updateGoalStatus(goalId, status, timeProvider.nowMillis())
+            }.onSuccess {
+                statusFlow.value = "Goal status updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Goal"
+            }
+        }
+    }
+
+    fun archiveGoal(goalId: String) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.archiveGoal(goalId, timeProvider.nowMillis())
+            }.onSuccess {
+                statusFlow.value = "Goal archived"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to archive Goal"
+            }
+        }
+    }
+
+    fun addMilestone(goalId: String, title: String, sortOrder: Int = 0) {
+        viewModelScope.launch {
+            runCatching {
+                val now = timeProvider.nowMillis()
+                p3GrowthRepository.upsertMilestone(
+                    Milestone(
+                        id = IdGenerator.newId(),
+                        goalId = goalId,
+                        title = title.trim(),
+                        sortOrder = sortOrder,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }.onSuccess {
+                statusFlow.value = "Milestone added"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to add Milestone"
+            }
+        }
+    }
+
+    fun toggleMilestone(milestoneId: String) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.toggleMilestoneCompleted(milestoneId, timeProvider.nowMillis())
+            }.onSuccess {
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Milestone"
+            }
+        }
+    }
+
+    fun createJournalEntry(
+        title: String?,
+        content: String,
+        moodTag: String? = null,
+        lifeDomainId: String? = null,
+        goalId: String? = null,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val now = timeProvider.nowMillis()
+                p3GrowthRepository.upsertJournalEntry(
+                    JournalEntry(
+                        id = IdGenerator.newId(),
+                        date = selectedDateFlow.value,
+                        title = title?.trim()?.ifBlank { null },
+                        content = content.trim(),
+                        moodTag = moodTag?.trim()?.ifBlank { null },
+                        lifeDomainId = lifeDomainId,
+                        goalId = goalId,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }.onSuccess {
+                statusFlow.value = "Journal entry saved"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to save Journal entry"
+            }
+        }
+    }
+
+    fun archiveJournalEntry(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.archiveJournalEntry(id, timeProvider.nowMillis())
+            }.onSuccess {
+                statusFlow.value = "Journal entry archived"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to archive Journal entry"
+            }
+        }
+    }
+
+    fun createReflection(
+        templateType: ReflectionTemplateType,
+        title: String,
+        responseContent: String,
+        lifeDomainId: String? = null,
+        goalId: String? = null,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val now = timeProvider.nowMillis()
+                p3GrowthRepository.upsertReflectionEntry(
+                    ReflectionEntry(
+                        id = IdGenerator.newId(),
+                        date = selectedDateFlow.value,
+                        templateType = templateType,
+                        title = title.trim().ifBlank { templateType.displayName },
+                        promptsSummary = templateType.defaultPrompt,
+                        responseContent = responseContent.trim(),
+                        lifeDomainId = lifeDomainId,
+                        goalId = goalId,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }.onSuccess {
+                statusFlow.value = "Reflection saved"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to save Reflection"
+            }
+        }
+    }
+
+    fun archiveReflection(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.archiveReflectionEntry(id, timeProvider.nowMillis())
+            }.onSuccess {
+                statusFlow.value = "Reflection archived"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to archive Reflection"
+            }
+        }
+    }
+
+    fun createLearningItem(
+        topic: String,
+        resourceReference: String? = null,
+        notes: String? = null,
+        status: LearningStatus = LearningStatus.TO_LEARN,
+        progressPercent: Int = 0,
+        lifeDomainId: String? = null,
+        goalId: String? = null,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val now = timeProvider.nowMillis()
+                p3GrowthRepository.upsertLearningItem(
+                    LearningItem(
+                        id = IdGenerator.newId(),
+                        topic = topic.trim(),
+                        resourceReference = resourceReference?.trim()?.ifBlank { null },
+                        notes = notes?.trim()?.ifBlank { null },
+                        status = status,
+                        progressPercent = progressPercent.coerceIn(0, 100),
+                        lifeDomainId = lifeDomainId,
+                        goalId = goalId,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }.onSuccess {
+                statusFlow.value = "Learning topic added"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to add Learning topic"
+            }
+        }
+    }
+
+    fun updateLearningProgress(
+        itemId: String,
+        status: LearningStatus,
+        progressPercent: Int,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.updateLearningProgress(
+                    itemId = itemId,
+                    status = status,
+                    progressPercent = progressPercent,
+                    nowMillis = timeProvider.nowMillis(),
+                )
+            }.onSuccess {
+                statusFlow.value = "Learning progress updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Learning progress"
+            }
+        }
+    }
+
+    fun archiveLearningItem(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.archiveLearningItem(id, timeProvider.nowMillis())
+            }.onSuccess {
+                statusFlow.value = "Learning topic archived"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to archive Learning topic"
+            }
+        }
+    }
+
+    fun createSkill(
+        name: String,
+        level: SkillProficiencyLevel = SkillProficiencyLevel.BEGINNER,
+        practiceNotes: String? = null,
+        lifeDomainId: String? = null,
+        goalId: String? = null,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val now = timeProvider.nowMillis()
+                p3GrowthRepository.upsertSkill(
+                    SkillCompetency(
+                        id = IdGenerator.newId(),
+                        name = name.trim(),
+                        level = level,
+                        practiceNotes = practiceNotes?.trim()?.ifBlank { null },
+                        lifeDomainId = lifeDomainId,
+                        goalId = goalId,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }.onSuccess {
+                statusFlow.value = "Skill added"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to add Skill"
+            }
+        }
+    }
+
+    fun updateSkillLevel(skillId: String, level: SkillProficiencyLevel) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.updateSkillLevel(skillId, level, timeProvider.nowMillis())
+            }.onSuccess {
+                statusFlow.value = "Skill level updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Skill"
+            }
+        }
+    }
+
+    fun archiveSkill(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.archiveSkill(id, timeProvider.nowMillis())
+            }.onSuccess {
+                statusFlow.value = "Skill archived"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to archive Skill"
             }
         }
     }

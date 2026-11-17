@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalos.R
 import com.personalos.core.design.theme.PersonalOSTheme
 import com.personalos.core.design.theme.ThemeMode
+import com.personalos.domain.model.growth.LifeDomain
 import com.personalos.domain.model.template.ImportConflictStrategy
 import com.personalos.ui.components.SectionHeader
 import com.personalos.ui.components.SegmentedPillRow
@@ -107,6 +108,13 @@ fun ProfileRoute(
         onPreviewTemplateJson = viewModel::previewTemplateImport,
         onApplyTemplate = viewModel::applyPendingTemplate,
         onCancelTemplate = viewModel::cancelPendingTemplate,
+        onSaveLifeVision = viewModel::saveLifeVision,
+        onAddPersonalValue = viewModel::addPersonalValue,
+        onArchivePersonalValue = viewModel::archivePersonalValue,
+        onSeedLifeDomains = viewModel::seedSuggestedLifeDomains,
+        onCreateLifeDomain = viewModel::saveLifeDomain,
+        onUpdateLifeDomain = viewModel::renameLifeDomain,
+        onArchiveLifeDomain = viewModel::archiveLifeDomain,
         onClearMessages = viewModel::clearMessages,
         modifier = modifier,
     )
@@ -128,6 +136,13 @@ fun ProfileScreen(
     onPreviewTemplateJson: (String) -> Unit = {},
     onApplyTemplate: (ImportConflictStrategy) -> Unit = {},
     onCancelTemplate: () -> Unit = {},
+    onSaveLifeVision: (String) -> Unit = {},
+    onAddPersonalValue: (title: String, description: String?) -> Unit = { _, _ -> },
+    onArchivePersonalValue: (String) -> Unit = {},
+    onSeedLifeDomains: () -> Unit = {},
+    onCreateLifeDomain: (name: String, description: String?) -> Unit = { _, _ -> },
+    onUpdateLifeDomain: (LifeDomain, String, String?) -> Unit = { _, _, _ -> },
+    onArchiveLifeDomain: (String) -> Unit = {},
     onClearMessages: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -137,6 +152,10 @@ fun ProfileScreen(
 
     var showRestorePasteDialog by remember { mutableStateOf(false) }
     var showTemplatePasteDialog by remember { mutableStateOf(false) }
+    var showVisionDialog by remember { mutableStateOf(false) }
+    var showAddValueDialog by remember { mutableStateOf(false) }
+    var editingDomain by remember { mutableStateOf<LifeDomain?>(null) }
+    var showNewDomainDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -197,6 +216,26 @@ fun ProfileScreen(
                     onSelect = onSelectThemeMode,
                 )
             }
+        }
+
+        item {
+            LifeVisionAndValuesCard(
+                lifeVision = state.lifeVision,
+                values = state.personalValues,
+                onEditVision = { showVisionDialog = true },
+                onAddValue = { showAddValueDialog = true },
+                onArchiveValue = onArchivePersonalValue,
+            )
+        }
+
+        item {
+            LifeDomainsCard(
+                domains = state.lifeDomains,
+                onSeedSuggested = onSeedLifeDomains,
+                onAddDomain = { showNewDomainDialog = true },
+                onEditDomain = { editingDomain = it },
+                onArchiveDomain = onArchiveLifeDomain,
+            )
         }
 
         item {
@@ -411,6 +450,47 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = onCancelTemplate) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showVisionDialog) {
+        LifeVisionDialog(
+            initialVision = state.lifeVision,
+            onDismiss = { showVisionDialog = false },
+            onSave = { statement ->
+                onSaveLifeVision(statement)
+                showVisionDialog = false
+            },
+        )
+    }
+
+    if (showAddValueDialog) {
+        PersonalValueDialog(
+            onDismiss = { showAddValueDialog = false },
+            onSave = { title, description ->
+                onAddPersonalValue(title, description)
+                showAddValueDialog = false
+            },
+        )
+    }
+
+    if (showNewDomainDialog || editingDomain != null) {
+        LifeDomainDialog(
+            initialDomain = editingDomain,
+            onDismiss = {
+                showNewDomainDialog = false
+                editingDomain = null
+            },
+            onSave = { name, description ->
+                val target = editingDomain
+                if (target != null) {
+                    onUpdateLifeDomain(target, name, description)
+                } else {
+                    onCreateLifeDomain(name, description)
+                }
+                showNewDomainDialog = false
+                editingDomain = null
             },
         )
     }
