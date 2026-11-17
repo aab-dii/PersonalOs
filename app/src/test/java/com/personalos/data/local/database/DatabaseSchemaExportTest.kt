@@ -68,6 +68,16 @@ class DatabaseSchemaExportTest {
         assertTrue(content.contains("\"onDelete\": \"RESTRICT\""))
     }
 
+    @Test
+    fun exportedSchemaV5_existsAndDefinesTasksTableAndTimeBlockForeignKey() {
+        val content = readExportedSchema(version = 5)
+        assertTrue(content.contains("\"version\": 5"))
+        assertTrue(content.contains("\"tableName\": \"tasks\""))
+        assertTrue(content.contains("\"tableName\": \"time_blocks\""))
+        assertTrue(content.contains("\"table\": \"tasks\""))
+        assertTrue(content.contains("\"onDelete\": \"SET NULL\""))
+    }
+
     private fun readExportedSchema(version: Int): String {
         val relativeSchemaPath =
             "schemas/com.personalos.data.local.database.PersonalOSDatabase/$version.json"

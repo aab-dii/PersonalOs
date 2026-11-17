@@ -8,6 +8,7 @@ import com.personalos.data.local.dao.ActualActivityDao
 import com.personalos.data.local.dao.AppMetadataDao
 import com.personalos.data.local.dao.EventDao
 import com.personalos.data.local.dao.HabitDao
+import com.personalos.data.local.dao.TaskDao
 import com.personalos.data.local.dao.TimeBlockDao
 import com.personalos.data.local.database.PersonalOSDatabase
 import com.personalos.data.local.database.PersonalOSMigrations
@@ -35,6 +36,7 @@ object DatabaseModule {
                 PersonalOSMigrations.MIGRATION_1_2,
                 PersonalOSMigrations.MIGRATION_2_3,
                 PersonalOSMigrations.MIGRATION_3_4,
+                PersonalOSMigrations.MIGRATION_4_5,
             )
             .addCallback(
                 object : RoomDatabase.Callback() {
@@ -66,4 +68,8 @@ object DatabaseModule {
     @Provides
     fun provideHabitDao(database: PersonalOSDatabase): HabitDao =
         database.habitDao()
+
+    @Provides
+    fun provideTaskDao(database: PersonalOSDatabase): TaskDao =
+        database.taskDao()
 }

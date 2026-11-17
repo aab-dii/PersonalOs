@@ -175,4 +175,83 @@ object PersonalOSMigrations {
             )
         }
     }
+
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `tasks` (
+                    `id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `description` TEXT,
+                    `status` TEXT NOT NULL,
+                    `priority` TEXT NOT NULL,
+                    `deadline_date` TEXT,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_tasks_status_priority` ON `tasks` (`status`, `priority`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_tasks_deadline_date` ON `tasks` (`deadline_date`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_tasks_is_archived` ON `tasks` (`is_archived`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `time_blocks_new` (
+                    `id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `date` TEXT NOT NULL,
+                    `start_at` INTEGER NOT NULL,
+                    `end_at` INTEGER NOT NULL,
+                    `zone_id` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `task_id` TEXT,
+                    `habit_id` TEXT,
+                    `note` TEXT,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`task_id`) REFERENCES `tasks`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO `time_blocks_new` (
+                    `id`, `title`, `date`, `start_at`, `end_at`, `zone_id`, `status`,
+                    `task_id`, `habit_id`, `note`, `created_at`, `updated_at`
+                )
+                SELECT
+                    `id`, `title`, `date`, `start_at`, `end_at`, `zone_id`, `status`,
+                    CASE WHEN `task_id` IN (SELECT `id` FROM `tasks`) THEN `task_id` ELSE NULL END,
+                    `habit_id`, `note`, `created_at`, `updated_at`
+                FROM `time_blocks`
+                """.trimIndent(),
+            )
+            db.execSQL("DROP TABLE `time_blocks`")
+            db.execSQL("ALTER TABLE `time_blocks_new` RENAME TO `time_blocks`")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_blocks_date_start_at` ON `time_blocks` (`date`, `start_at`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_blocks_status` ON `time_blocks` (`status`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_blocks_task_id` ON `time_blocks` (`task_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_blocks_habit_id` ON `time_blocks` (`habit_id`)",
+            )
+        }
+    }
 }

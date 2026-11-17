@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.personalos.data.local.database.PersonalOSDatabase
+import com.personalos.data.local.entity.TaskEntity
 import com.personalos.data.repository.ActualActivityRepositoryImpl
 import com.personalos.data.repository.TimeBlockRepositoryImpl
 import com.personalos.domain.model.ActualActivity
@@ -13,6 +14,7 @@ import com.personalos.domain.model.TimeBlock
 import com.personalos.domain.model.TimeBlockStatus
 import com.personalos.domain.usecase.CompleteTimeBlockUseCase
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,6 +53,22 @@ class ActualActivityAndCompletionTest {
             timeBlockDao = database.timeBlockDao(),
             actualActivityDao = database.actualActivityDao(),
         )
+        runBlocking {
+            database.taskDao().upsert(
+                TaskEntity(
+                    id = "task-1",
+                    title = "Linked Task",
+                    description = null,
+                    status = "IN_PROGRESS",
+                    priority = "HIGH",
+                    deadlineDate = null,
+                    isArchived = false,
+                    archivedAt = null,
+                    createdAt = 1_000L,
+                    updatedAt = 1_000L,
+                ),
+            )
+        }
         actualActivityRepository = ActualActivityRepositoryImpl(database.actualActivityDao())
         completeTimeBlockUseCase = CompleteTimeBlockUseCase(timeBlockRepository)
     }

@@ -198,6 +198,55 @@ class PersonalOSMigrationTest {
         }
     }
 
+    @Test
+    fun migrate4To5_preservesPriorTablesAndLinksTimeBlocksForeignKey() {
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO time_blocks (
+                    id, title, date, start_at, end_at, zone_id, status,
+                    task_id, habit_id, note, created_at, updated_at
+                ) VALUES (
+                    'tb-v4', 'Orphaned Task Ref', '2026-11-17', 1000, 2000, 'Asia/Makassar', 'PLANNED',
+                    'missing-task', NULL, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+        }
+
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            5,
+            true,
+            PersonalOSMigrations.MIGRATION_4_5,
+        ).use { db ->
+            // Dangling task_id was safely set to NULL while preserving the TimeBlock
+            db.query("SELECT id, task_id FROM time_blocks WHERE id = 'tb-v4'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("tb-v4", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+            }
+
+            db.execSQL(
+                """
+                INSERT INTO tasks (
+                    id, title, description, status, priority, deadline_date,
+                    is_archived, archived_at, created_at, updated_at
+                ) VALUES (
+                    'task-v5', 'Ship P1', NULL, 'IN_PROGRESS', 'HIGH', '2026-11-20',
+                    0, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+            db.query("SELECT id, title, priority FROM tasks").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("task-v5", cursor.getString(0))
+                assertEquals("Ship P1", cursor.getString(1))
+                assertEquals("HIGH", cursor.getString(2))
+            }
+        }
+    }
+
     private companion object {
         const val TEST_DB = "personal_os_migration_test.db"
     }

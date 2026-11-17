@@ -3,10 +3,12 @@ package com.personalos.di
 import com.personalos.data.repository.ActualActivityRepositoryImpl
 import com.personalos.data.repository.EventRepositoryImpl
 import com.personalos.data.repository.HabitRepositoryImpl
+import com.personalos.data.repository.TaskRepositoryImpl
 import com.personalos.data.repository.TimeBlockRepositoryImpl
 import com.personalos.domain.repository.ActualActivityRepository
 import com.personalos.domain.repository.EventRepository
 import com.personalos.domain.repository.HabitRepository
+import com.personalos.domain.repository.TaskRepository
 import com.personalos.domain.repository.TimeBlockRepository
 import dagger.Binds
 import dagger.Module
@@ -34,4 +36,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindHabitRepository(impl: HabitRepositoryImpl): HabitRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTaskRepository(impl: TaskRepositoryImpl): TaskRepository
 }

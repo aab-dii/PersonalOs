@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.personalos.data.local.database.PersonalOSDatabase
+import com.personalos.data.local.entity.TaskEntity
 import com.personalos.data.local.entity.TimeBlockEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -49,6 +50,20 @@ class TimeBlockDaoTest {
 
     @Test
     fun observeByDateRangeAndTaskId_returnsExpectedLinkedBlocks() = runTest {
+        database.taskDao().upsert(
+            TaskEntity(
+                id = "task-1",
+                title = "Parent Task",
+                description = null,
+                status = "NOT_STARTED",
+                priority = "MEDIUM",
+                deadlineDate = null,
+                isArchived = false,
+                archivedAt = null,
+                createdAt = 1_000L,
+                updatedAt = 1_000L,
+            ),
+        )
         val firstForTask = entity(id = "tb-1", date = "2026-11-17", startAt = 10_000L, endAt = 15_000L, taskId = "task-1")
         val secondForTask = entity(id = "tb-2", date = "2026-11-18", startAt = 20_000L, endAt = 25_000L, taskId = "task-1")
         val standalone = entity(id = "tb-3", date = "2026-11-20", startAt = 10_000L, endAt = 15_000L, taskId = null)
