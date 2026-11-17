@@ -16,4 +16,7 @@ interface AppMetadataDao {
 
     @Query("SELECT * FROM app_metadata WHERE `key` = :key LIMIT 1")
     fun observeByKey(key: String): Flow<AppMetadataEntity?>
+
+    @Query("DELETE FROM app_metadata WHERE `key` = :key")
+    suspend fun deleteByKey(key: String)
 }

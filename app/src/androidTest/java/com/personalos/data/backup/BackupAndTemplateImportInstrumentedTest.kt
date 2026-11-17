@@ -68,6 +68,7 @@ class BackupAndTemplateImportInstrumentedTest {
             eventDao = database.eventDao(),
             actualActivityDao = database.actualActivityDao(),
             habitDao = database.habitDao(),
+            p3GrowthDao = database.p3GrowthDao(),
             backupJsonCodec = BackupJsonCodec(),
             timeProvider = fakeTimeProvider,
         )
@@ -75,6 +76,7 @@ class BackupAndTemplateImportInstrumentedTest {
             database = database,
             habitDao = database.habitDao(),
             taskDao = database.taskDao(),
+            p3GrowthDao = database.p3GrowthDao(),
             templateJsonCodec = templateCodec,
             timeProvider = fakeTimeProvider,
         )

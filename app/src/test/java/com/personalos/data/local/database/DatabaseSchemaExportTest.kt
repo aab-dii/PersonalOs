@@ -78,6 +78,24 @@ class DatabaseSchemaExportTest {
         assertTrue(content.contains("\"onDelete\": \"SET NULL\""))
     }
 
+    @Test
+    fun exportedSchemaV6_existsAndDefinesP3GrowthTables() {
+        val content = readExportedSchema(version = 6)
+        assertTrue(content.contains("\"version\": 6"))
+        listOf(
+            "life_domains",
+            "personal_values",
+            "goals",
+            "milestones",
+            "journal_entries",
+            "reflection_entries",
+            "learning_items",
+            "skill_competencies",
+        ).forEach { table ->
+            assertTrue("Expected table $table in v6 schema", content.contains("\"tableName\": \"$table\""))
+        }
+    }
+
     private fun readExportedSchema(version: Int): String {
         val relativeSchemaPath =
             "schemas/com.personalos.data.local.database.PersonalOSDatabase/$version.json"

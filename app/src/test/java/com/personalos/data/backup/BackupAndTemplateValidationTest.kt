@@ -15,7 +15,20 @@ import com.personalos.domain.model.TimeBlock
 import com.personalos.domain.model.TimeBlockStatus
 import com.personalos.domain.model.backup.BackupPayload
 import com.personalos.domain.model.backup.BackupValidationResult
+import com.personalos.domain.model.growth.Goal
+import com.personalos.domain.model.growth.GoalStatus
+import com.personalos.domain.model.growth.JournalEntry
+import com.personalos.domain.model.growth.LearningItem
+import com.personalos.domain.model.growth.LearningStatus
+import com.personalos.domain.model.growth.LifeDomain
+import com.personalos.domain.model.growth.Milestone
+import com.personalos.domain.model.growth.PersonalValue
+import com.personalos.domain.model.growth.ReflectionEntry
+import com.personalos.domain.model.growth.ReflectionTemplateType
+import com.personalos.domain.model.growth.SkillCompetency
+import com.personalos.domain.model.growth.SkillProficiencyLevel
 import com.personalos.domain.model.template.TemplateHabitDef
+import com.personalos.domain.model.template.TemplateLifeDomainDef
 import com.personalos.domain.model.template.TemplatePayload
 import com.personalos.domain.model.template.TemplateTaskDef
 import com.personalos.domain.model.template.TemplateValidationResult
@@ -179,6 +192,69 @@ class BackupAndTemplateValidationTest {
             ),
         )
         assertTrue(templateCodec.decodeAndValidate(duplicateTemplate) is TemplateValidationResult.Invalid)
+    }
+
+    @Test
+    fun backupAndTemplateWithP3GrowthEntities_roundTripAndValidateRefs() {
+        val domain = LifeDomain(
+            id = "dom-1",
+            name = "Wellbeing",
+            createdAt = 1_000L,
+            updatedAt = 1_000L,
+        )
+        val goal = Goal(
+            id = "goal-1",
+            title = "Run 5K",
+            lifeDomainId = "dom-1",
+            status = GoalStatus.ACTIVE,
+            createdAt = 1_000L,
+            updatedAt = 1_000L,
+        )
+        val milestone = Milestone(
+            id = "ms-1",
+            goalId = "goal-1",
+            title = "Complete 3K",
+            createdAt = 1_000L,
+            updatedAt = 1_000L,
+        )
+        val payload = sampleBackupPayload().copy(
+            lifeVisionStatement = "Live with clarity and curiosity",
+            lifeDomains = listOf(domain),
+            personalValues = listOf(PersonalValue("val-1", "Calm Consistency", createdAt = 1_000L, updatedAt = 1_000L)),
+            goals = listOf(goal),
+            milestones = listOf(milestone),
+            journalEntries = listOf(
+                JournalEntry("j-1", "2026-11-17", "Note", "Calm morning", lifeDomainId = "dom-1", goalId = "goal-1", createdAt = 1_000L, updatedAt = 1_000L),
+            ),
+            reflectionEntries = listOf(
+                ReflectionEntry("r-1", "2026-11-17", ReflectionTemplateType.DAILY_REFLECTION, "Daily", responseContent = "Good focus", lifeDomainId = "dom-1", createdAt = 1_000L, updatedAt = 1_000L),
+            ),
+            learningItems = listOf(
+                LearningItem("l-1", "Compose Testing", status = LearningStatus.IN_PROGRESS, progressPercent = 60, lifeDomainId = "dom-1", goalId = "goal-1", createdAt = 1_000L, updatedAt = 1_000L),
+            ),
+            skillCompetencies = listOf(
+                SkillCompetency("s-1", "Kotlin", level = SkillProficiencyLevel.PROFICIENT, lifeDomainId = "dom-1", createdAt = 1_000L, updatedAt = 1_000L),
+            ),
+        )
+        val encoded = backupCodec.encode(payload)
+        val decoded = backupCodec.decodeAndValidate(encoded)
+        assertTrue(decoded is BackupValidationResult.Valid)
+        assertEquals(payload, (decoded as BackupValidationResult.Valid).payload)
+
+        // Broken milestone goalId rejected
+        val brokenMilestoneJson = backupCodec.encode(
+            payload.copy(milestones = listOf(milestone.copy(goalId = "missing-goal"))),
+        )
+        assertTrue(backupCodec.decodeAndValidate(brokenMilestoneJson) is BackupValidationResult.Invalid)
+
+        // Template LifeDomains round-trip
+        val tpl = TemplatePayload(
+            templateName = "Starter Life Domains",
+            lifeDomains = listOf(TemplateLifeDomainDef(name = "Career & Professional")),
+        )
+        val tplResult = templateCodec.decodeAndValidate(templateCodec.encode(tpl))
+        assertTrue(tplResult is TemplateValidationResult.Valid)
+        assertEquals(1, (tplResult as TemplateValidationResult.Valid).payload.lifeDomains.size)
     }
 
     private fun sampleBackupPayload(): BackupPayload = BackupPayload(

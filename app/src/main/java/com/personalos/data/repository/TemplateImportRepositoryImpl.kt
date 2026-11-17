@@ -5,6 +5,7 @@ import com.personalos.core.common.IdGenerator
 import com.personalos.core.common.TimeProvider
 import com.personalos.data.backup.TemplateJsonCodec
 import com.personalos.data.local.dao.HabitDao
+import com.personalos.data.local.dao.P3GrowthDao
 import com.personalos.data.local.dao.TaskDao
 import com.personalos.data.local.database.PersonalOSDatabase
 import com.personalos.data.local.mapper.toEntity
@@ -12,6 +13,7 @@ import com.personalos.domain.model.Habit
 import com.personalos.domain.model.HabitTargetHistory
 import com.personalos.domain.model.Task
 import com.personalos.domain.model.TaskStatus
+import com.personalos.domain.model.growth.LifeDomain
 import com.personalos.domain.model.template.ImportConflictItem
 import com.personalos.domain.model.template.ImportConflictStrategy
 import com.personalos.domain.model.template.TemplateImportExecutionResult
@@ -24,6 +26,7 @@ class TemplateImportRepositoryImpl @Inject constructor(
     private val database: PersonalOSDatabase,
     private val habitDao: HabitDao,
     private val taskDao: TaskDao,
+    private val p3GrowthDao: P3GrowthDao,
     private val templateJsonCodec: TemplateJsonCodec,
     private val timeProvider: TimeProvider,
 ) : TemplateImportRepository {
@@ -41,11 +44,14 @@ class TemplateImportRepositoryImpl @Inject constructor(
         val payload = valid.payload
         val existingHabits = habitDao.getAllHabits()
         val existingTasks = taskDao.getAll()
+        val existingDomains = p3GrowthDao.getAllLifeDomains()
 
         val existingHabitIds = existingHabits.map { it.id }.toSet()
         val existingHabitNames = existingHabits.map { it.name.trim().lowercase() }.toSet()
         val existingTaskIds = existingTasks.map { it.id }.toSet()
         val existingTaskTitles = existingTasks.map { it.title.trim().lowercase() }.toSet()
+        val existingDomainIds = existingDomains.map { it.id }.toSet()
+        val existingDomainNames = existingDomains.map { it.name.trim().lowercase() }.toSet()
 
         val conflicts = mutableListOf<ImportConflictItem>()
         payload.habits.forEach { def ->
@@ -71,10 +77,23 @@ class TemplateImportRepositoryImpl @Inject constructor(
             }
         }
 
+        payload.lifeDomains.forEach { def ->
+            val idCollision = def.id != null && def.id in existingDomainIds
+            val nameCollision = def.name.trim().lowercase() in existingDomainNames
+            if (idCollision || nameCollision) {
+                conflicts += ImportConflictItem(
+                    entityType = "LifeDomain",
+                    identifier = def.name,
+                    reason = if (idCollision) "Matching domain ID already exists" else "LifeDomain name already exists",
+                )
+            }
+        }
+
         return TemplateImportPreview(
             templateName = payload.templateName,
             proposedHabitsCount = payload.habits.size,
             proposedTasksCount = payload.tasks.size,
+            proposedLifeDomainsCount = payload.lifeDomains.size,
             conflicts = conflicts,
             warnings = valid.warnings,
             payload = payload,
@@ -91,6 +110,7 @@ class TemplateImportRepositoryImpl @Inject constructor(
 
         var importedHabits = 0
         var importedTasks = 0
+        var importedDomains = 0
         var skippedConflicts = 0
 
         database.withTransaction {
@@ -101,6 +121,36 @@ class TemplateImportRepositoryImpl @Inject constructor(
             val existingTasks = taskDao.getAll()
             val existingTaskIds = existingTasks.map { it.id }.toMutableSet()
             val existingTaskTitles = existingTasks.map { it.title.trim().lowercase() }.toMutableSet()
+
+            val existingDomains = p3GrowthDao.getAllLifeDomains()
+            val existingDomainIds = existingDomains.map { it.id }.toMutableSet()
+            val existingDomainNames = existingDomains.map { it.name.trim().lowercase() }.toMutableSet()
+
+            preview.payload.lifeDomains.forEach { def ->
+                val idConflict = def.id != null && def.id in existingDomainIds
+                val nameConflict = def.name.trim().lowercase() in existingDomainNames
+                val hasConflict = idConflict || nameConflict
+
+                if (hasConflict && strategy == ImportConflictStrategy.SKIP_CONFLICTS) {
+                    skippedConflicts++
+                } else {
+                    val finalId = if (!idConflict && def.id != null) def.id else IdGenerator.newId()
+                    val finalName = if (nameConflict) "${def.name} (Imported)" else def.name
+                    val domain = LifeDomain(
+                        id = finalId,
+                        name = finalName,
+                        description = def.description,
+                        colorToken = def.colorToken,
+                        sortOrder = def.sortOrder,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                    p3GrowthDao.upsertLifeDomain(domain.toEntity())
+                    existingDomainIds += finalId
+                    existingDomainNames += finalName.trim().lowercase()
+                    importedDomains++
+                }
+            }
 
             preview.payload.habits.forEach { def ->
                 val idConflict = def.id != null && def.id in existingHabitIds
@@ -170,6 +220,7 @@ class TemplateImportRepositoryImpl @Inject constructor(
         return TemplateImportExecutionResult(
             importedHabitsCount = importedHabits,
             importedTasksCount = importedTasks,
+            importedLifeDomainsCount = importedDomains,
             skippedConflictsCount = skippedConflicts,
             warnings = preview.warnings,
         )

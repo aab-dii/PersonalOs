@@ -8,6 +8,7 @@ import com.personalos.domain.model.template.CURRENT_TEMPLATE_FORMAT_VERSION
 import com.personalos.domain.model.template.LEGACY_TEMPLATE_FORMAT_VERSION
 import com.personalos.domain.model.template.TEMPLATE_FORMAT_ID
 import com.personalos.domain.model.template.TemplateHabitDef
+import com.personalos.domain.model.template.TemplateLifeDomainDef
 import com.personalos.domain.model.template.TemplatePayload
 import com.personalos.domain.model.template.TemplateTaskDef
 import com.personalos.domain.model.template.TemplateValidationResult
@@ -44,6 +45,15 @@ class TemplateJsonCodec @Inject constructor() {
                     description = it.description,
                     priority = it.priority.name,
                     deadlineDate = it.deadlineDate,
+                )
+            },
+            lifeDomains = payload.lifeDomains.map {
+                TemplateLifeDomainDto(
+                    id = it.id,
+                    name = it.name,
+                    description = it.description,
+                    colorToken = it.colorToken,
+                    sortOrder = it.sortOrder,
                 )
             },
         )
@@ -94,6 +104,12 @@ class TemplateJsonCodec @Inject constructor() {
             root["tasks"] as? JsonArray,
             KNOWN_TASK_KEYS,
             "tasks",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["lifeDomains"] as? JsonArray,
+            KNOWN_LIFE_DOMAIN_KEYS,
+            "lifeDomains",
             warnings,
         )
 
@@ -165,8 +181,27 @@ class TemplateJsonCodec @Inject constructor() {
             }
         }
 
+        val lifeDomains = dto.lifeDomains.mapIndexedNotNull { idx, item ->
+            runCatching {
+                val name = item.name.trim()
+                require(name.isNotBlank()) { "LifeDomain name must not be blank" }
+                require(item.id == null || item.id.isNotBlank()) { "LifeDomain id must not be blank" }
+                TemplateLifeDomainDef(
+                    id = item.id,
+                    name = name,
+                    description = item.description?.trim()?.ifBlank { null },
+                    colorToken = item.colorToken?.trim()?.ifBlank { null },
+                    sortOrder = item.sortOrder,
+                )
+            }.getOrElse { ex ->
+                errors += "lifeDomains[$idx]: ${ex.message ?: "invalid life domain definition"}"
+                null
+            }
+        }
+
         JsonValidationSupport.findDuplicateIds(habits.mapNotNull { it.id }, "template Habit", errors)
         JsonValidationSupport.findDuplicateIds(tasks.mapNotNull { it.id }, "template Task", errors)
+        JsonValidationSupport.findDuplicateIds(lifeDomains.mapNotNull { it.id }, "template LifeDomain", errors)
 
         if (errors.isNotEmpty()) {
             return TemplateValidationResult.Invalid(errors)
@@ -179,6 +214,7 @@ class TemplateJsonCodec @Inject constructor() {
                 templateName = templateName,
                 habits = habits,
                 tasks = tasks,
+                lifeDomains = lifeDomains,
             ),
             warnings = warnings,
         )
@@ -191,6 +227,16 @@ class TemplateJsonCodec @Inject constructor() {
         val templateName: String? = null,
         val habits: List<TemplateHabitDto> = emptyList(),
         val tasks: List<TemplateTaskDto> = emptyList(),
+        val lifeDomains: List<TemplateLifeDomainDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class TemplateLifeDomainDto(
+        val id: String? = null,
+        val name: String,
+        val description: String? = null,
+        val colorToken: String? = null,
+        val sortOrder: Int = 0,
     )
 
     @Serializable
@@ -214,10 +260,11 @@ class TemplateJsonCodec @Inject constructor() {
     )
 
     private companion object {
-        val KNOWN_ROOT_KEYS = setOf("format", "formatVersion", "templateName", "habits", "tasks")
+        val KNOWN_ROOT_KEYS = setOf("format", "formatVersion", "templateName", "habits", "tasks", "lifeDomains")
         val KNOWN_HABIT_KEYS = setOf(
             "id", "name", "description", "trackingType", "frequency", "targetValue", "unit",
         )
         val KNOWN_TASK_KEYS = setOf("id", "title", "description", "priority", "deadlineDate")
+        val KNOWN_LIFE_DOMAIN_KEYS = setOf("id", "name", "description", "colorToken", "sortOrder")
     }
 }

@@ -18,6 +18,18 @@ import com.personalos.domain.model.backup.BackupPayload
 import com.personalos.domain.model.backup.BackupValidationResult
 import com.personalos.domain.model.backup.CURRENT_BACKUP_FORMAT_VERSION
 import com.personalos.domain.model.backup.LEGACY_BACKUP_FORMAT_VERSION
+import com.personalos.domain.model.growth.Goal
+import com.personalos.domain.model.growth.GoalStatus
+import com.personalos.domain.model.growth.JournalEntry
+import com.personalos.domain.model.growth.LearningItem
+import com.personalos.domain.model.growth.LearningStatus
+import com.personalos.domain.model.growth.LifeDomain
+import com.personalos.domain.model.growth.Milestone
+import com.personalos.domain.model.growth.PersonalValue
+import com.personalos.domain.model.growth.ReflectionEntry
+import com.personalos.domain.model.growth.ReflectionTemplateType
+import com.personalos.domain.model.growth.SkillCompetency
+import com.personalos.domain.model.growth.SkillProficiencyLevel
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
@@ -41,6 +53,15 @@ class BackupJsonCodec @Inject constructor() {
             habits = payload.habits.map { it.toDto() },
             habitTargetHistories = payload.habitTargetHistories.map { it.toDto() },
             habitLogs = payload.habitLogs.map { it.toDto() },
+            lifeVisionStatement = payload.lifeVisionStatement,
+            lifeDomains = payload.lifeDomains.map { it.toDto() },
+            personalValues = payload.personalValues.map { it.toDto() },
+            goals = payload.goals.map { it.toDto() },
+            milestones = payload.milestones.map { it.toDto() },
+            journalEntries = payload.journalEntries.map { it.toDto() },
+            reflectionEntries = payload.reflectionEntries.map { it.toDto() },
+            learningItems = payload.learningItems.map { it.toDto() },
+            skillCompetencies = payload.skillCompetencies.map { it.toDto() },
         )
         return JsonValidationSupport.codecJson.encodeToString(dto)
     }
@@ -121,6 +142,54 @@ class BackupJsonCodec @Inject constructor() {
             "habitLogs",
             warnings,
         )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["lifeDomains"] as? JsonArray,
+            KNOWN_LIFE_DOMAIN_KEYS,
+            "lifeDomains",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["personalValues"] as? JsonArray,
+            KNOWN_PERSONAL_VALUE_KEYS,
+            "personalValues",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["goals"] as? JsonArray,
+            KNOWN_GOAL_KEYS,
+            "goals",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["milestones"] as? JsonArray,
+            KNOWN_MILESTONE_KEYS,
+            "milestones",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["journalEntries"] as? JsonArray,
+            KNOWN_JOURNAL_KEYS,
+            "journalEntries",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["reflectionEntries"] as? JsonArray,
+            KNOWN_REFLECTION_KEYS,
+            "reflectionEntries",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["learningItems"] as? JsonArray,
+            KNOWN_LEARNING_KEYS,
+            "learningItems",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["skillCompetencies"] as? JsonArray,
+            KNOWN_SKILL_KEYS,
+            "skillCompetencies",
+            warnings,
+        )
 
         val dto = runCatching {
             JsonValidationSupport.codecJson.decodeFromJsonElement<BackupPayloadDto>(root)
@@ -179,6 +248,54 @@ class BackupJsonCodec @Inject constructor() {
                 null
             }
         }
+        val lifeDomains = dto.lifeDomains.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "lifeDomains[$idx]: ${ex.message ?: "invalid life domain"}"
+                null
+            }
+        }
+        val personalValues = dto.personalValues.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "personalValues[$idx]: ${ex.message ?: "invalid personal value"}"
+                null
+            }
+        }
+        val goals = dto.goals.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "goals[$idx]: ${ex.message ?: "invalid goal"}"
+                null
+            }
+        }
+        val milestones = dto.milestones.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "milestones[$idx]: ${ex.message ?: "invalid milestone"}"
+                null
+            }
+        }
+        val journalEntries = dto.journalEntries.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "journalEntries[$idx]: ${ex.message ?: "invalid journal entry"}"
+                null
+            }
+        }
+        val reflectionEntries = dto.reflectionEntries.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "reflectionEntries[$idx]: ${ex.message ?: "invalid reflection entry"}"
+                null
+            }
+        }
+        val learningItems = dto.learningItems.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "learningItems[$idx]: ${ex.message ?: "invalid learning item"}"
+                null
+            }
+        }
+        val skillCompetencies = dto.skillCompetencies.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "skillCompetencies[$idx]: ${ex.message ?: "invalid skill competency"}"
+                null
+            }
+        }
 
         JsonValidationSupport.findDuplicateIds(tasks.map { it.id }, "Task", errors)
         JsonValidationSupport.findDuplicateIds(timeBlocks.map { it.id }, "TimeBlock", errors)
@@ -187,11 +304,21 @@ class BackupJsonCodec @Inject constructor() {
         JsonValidationSupport.findDuplicateIds(habits.map { it.id }, "Habit", errors)
         JsonValidationSupport.findDuplicateIds(histories.map { it.id }, "HabitTargetHistory", errors)
         JsonValidationSupport.findDuplicateIds(logs.map { it.id }, "HabitLog", errors)
+        JsonValidationSupport.findDuplicateIds(lifeDomains.map { it.id }, "LifeDomain", errors)
+        JsonValidationSupport.findDuplicateIds(personalValues.map { it.id }, "PersonalValue", errors)
+        JsonValidationSupport.findDuplicateIds(goals.map { it.id }, "Goal", errors)
+        JsonValidationSupport.findDuplicateIds(milestones.map { it.id }, "Milestone", errors)
+        JsonValidationSupport.findDuplicateIds(journalEntries.map { it.id }, "JournalEntry", errors)
+        JsonValidationSupport.findDuplicateIds(reflectionEntries.map { it.id }, "ReflectionEntry", errors)
+        JsonValidationSupport.findDuplicateIds(learningItems.map { it.id }, "LearningItem", errors)
+        JsonValidationSupport.findDuplicateIds(skillCompetencies.map { it.id }, "SkillCompetency", errors)
 
         val taskIds = tasks.map { it.id }.toSet()
         val timeBlockIds = timeBlocks.map { it.id }.toSet()
         val habitIds = habits.map { it.id }.toSet()
         val historyById = histories.associateBy { it.id }
+        val lifeDomainIds = lifeDomains.map { it.id }.toSet()
+        val goalIds = goals.map { it.id }.toSet()
 
         timeBlocks.forEach { block ->
             val taskId = block.taskId
@@ -234,6 +361,22 @@ class BackupJsonCodec @Inject constructor() {
             }
         }
 
+        goals.forEach { goal ->
+            val domainId = goal.lifeDomainId
+            if (domainId != null && domainId !in lifeDomainIds) {
+                errors += "Goal '${goal.id}' references missing lifeDomainId '$domainId'."
+            }
+        }
+        milestones.forEach { milestone ->
+            if (milestone.goalId !in goalIds) {
+                errors += "Milestone '${milestone.id}' references missing goalId '${milestone.goalId}'."
+            }
+        }
+        validateOptionalP3Refs("JournalEntry", journalEntries.map { Triple(it.id, it.lifeDomainId, it.goalId) }, lifeDomainIds, goalIds, errors)
+        validateOptionalP3Refs("ReflectionEntry", reflectionEntries.map { Triple(it.id, it.lifeDomainId, it.goalId) }, lifeDomainIds, goalIds, errors)
+        validateOptionalP3Refs("LearningItem", learningItems.map { Triple(it.id, it.lifeDomainId, it.goalId) }, lifeDomainIds, goalIds, errors)
+        validateOptionalP3Refs("SkillCompetency", skillCompetencies.map { Triple(it.id, it.lifeDomainId, it.goalId) }, lifeDomainIds, goalIds, errors)
+
         if (errors.isNotEmpty()) {
             return BackupValidationResult.Invalid(errors)
         }
@@ -251,10 +394,36 @@ class BackupJsonCodec @Inject constructor() {
                 habitTargetHistories = histories,
                 habitLogs = logs,
                 tasks = tasks,
+                lifeVisionStatement = dto.lifeVisionStatement?.trim()?.ifBlank { null },
+                lifeDomains = lifeDomains,
+                personalValues = personalValues,
+                goals = goals,
+                milestones = milestones,
+                journalEntries = journalEntries,
+                reflectionEntries = reflectionEntries,
+                learningItems = learningItems,
+                skillCompetencies = skillCompetencies,
             ),
             migratedFromVersion = migratedFrom,
             warnings = warnings,
         )
+    }
+
+    private fun validateOptionalP3Refs(
+        entityName: String,
+        refs: List<Triple<String, String?, String?>>,
+        lifeDomainIds: Set<String>,
+        goalIds: Set<String>,
+        errors: MutableList<String>,
+    ) {
+        refs.forEach { (id, domainId, goalId) ->
+            if (domainId != null && domainId !in lifeDomainIds) {
+                errors += "$entityName '$id' references missing lifeDomainId '$domainId'."
+            }
+            if (goalId != null && goalId !in goalIds) {
+                errors += "$entityName '$id' references missing goalId '$goalId'."
+            }
+        }
     }
 
     @Serializable
@@ -262,7 +431,7 @@ class BackupJsonCodec @Inject constructor() {
         val format: String,
         val formatVersion: Int,
         val exportedAt: Long,
-        val appSchemaVersion: Int = 5,
+        val appSchemaVersion: Int = 6,
         val tasks: List<TaskDto> = emptyList(),
         val timeBlocks: List<TimeBlockDto> = emptyList(),
         val events: List<EventDto> = emptyList(),
@@ -270,6 +439,15 @@ class BackupJsonCodec @Inject constructor() {
         val habits: List<HabitDto> = emptyList(),
         val habitTargetHistories: List<HabitTargetHistoryDto> = emptyList(),
         val habitLogs: List<HabitLogDto> = emptyList(),
+        val lifeVisionStatement: String? = null,
+        val lifeDomains: List<LifeDomainDto> = emptyList(),
+        val personalValues: List<PersonalValueDto> = emptyList(),
+        val goals: List<GoalDto> = emptyList(),
+        val milestones: List<MilestoneDto> = emptyList(),
+        val journalEntries: List<JournalEntryDto> = emptyList(),
+        val reflectionEntries: List<ReflectionEntryDto> = emptyList(),
+        val learningItems: List<LearningItemDto> = emptyList(),
+        val skillCompetencies: List<SkillCompetencyDto> = emptyList(),
     )
 
     @Serializable
@@ -493,6 +671,194 @@ class BackupJsonCodec @Inject constructor() {
         id, habitId, targetHistoryId, date, recordedValue, isCompleted, note, createdAt, updatedAt,
     )
 
+    @Serializable
+    private data class LifeDomainDto(
+        val id: String,
+        val name: String,
+        val description: String? = null,
+        val colorToken: String? = null,
+        val sortOrder: Int = 0,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = LifeDomain(
+            id, name.trim(), description?.trim()?.ifBlank { null }, colorToken?.trim()?.ifBlank { null },
+            sortOrder, isArchived, archivedAt, createdAt, updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class PersonalValueDto(
+        val id: String,
+        val title: String,
+        val description: String? = null,
+        val sortOrder: Int = 0,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = PersonalValue(
+            id, title.trim(), description?.trim()?.ifBlank { null },
+            sortOrder, isArchived, archivedAt, createdAt, updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class GoalDto(
+        val id: String,
+        val title: String,
+        val description: String? = null,
+        val lifeDomainId: String? = null,
+        val targetDate: String? = null,
+        val status: String = GoalStatus.ACTIVE.name,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = Goal(
+            id, title.trim(), description?.trim()?.ifBlank { null }, lifeDomainId, targetDate,
+            GoalStatus.valueOf(status), isArchived, archivedAt, createdAt, updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class MilestoneDto(
+        val id: String,
+        val goalId: String,
+        val title: String,
+        val targetDate: String? = null,
+        val isCompleted: Boolean = false,
+        val completedAt: Long? = null,
+        val sortOrder: Int = 0,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = Milestone(
+            id, goalId, title.trim(), targetDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class JournalEntryDto(
+        val id: String,
+        val date: String,
+        val title: String? = null,
+        val content: String,
+        val moodTag: String? = null,
+        val lifeDomainId: String? = null,
+        val goalId: String? = null,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = JournalEntry(
+            id, date, title?.trim()?.ifBlank { null }, content.trim(), moodTag?.trim()?.ifBlank { null },
+            lifeDomainId, goalId, isArchived, archivedAt, createdAt, updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class ReflectionEntryDto(
+        val id: String,
+        val date: String,
+        val templateType: String,
+        val title: String,
+        val promptsSummary: String,
+        val responseContent: String,
+        val lifeDomainId: String? = null,
+        val goalId: String? = null,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = ReflectionEntry(
+            id, date, ReflectionTemplateType.valueOf(templateType), title.trim(),
+            promptsSummary.trim(), responseContent.trim(), lifeDomainId, goalId,
+            isArchived, archivedAt, createdAt, updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class LearningItemDto(
+        val id: String,
+        val topic: String,
+        val resourceReference: String? = null,
+        val notes: String? = null,
+        val status: String = LearningStatus.TO_LEARN.name,
+        val progressPercent: Int = 0,
+        val lifeDomainId: String? = null,
+        val goalId: String? = null,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = LearningItem(
+            id, topic.trim(), resourceReference?.trim()?.ifBlank { null }, notes?.trim()?.ifBlank { null },
+            LearningStatus.valueOf(status), progressPercent, lifeDomainId, goalId,
+            isArchived, archivedAt, createdAt, updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class SkillCompetencyDto(
+        val id: String,
+        val name: String,
+        val level: String = SkillProficiencyLevel.BEGINNER.name,
+        val practiceNotes: String? = null,
+        val lifeDomainId: String? = null,
+        val goalId: String? = null,
+        val isArchived: Boolean = false,
+        val archivedAt: Long? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain() = SkillCompetency(
+            id, name.trim(), SkillProficiencyLevel.valueOf(level), practiceNotes?.trim()?.ifBlank { null },
+            lifeDomainId, goalId, isArchived, archivedAt, createdAt, updatedAt,
+        )
+    }
+
+    private fun LifeDomain.toDto() = LifeDomainDto(
+        id, name, description, colorToken, sortOrder, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun PersonalValue.toDto() = PersonalValueDto(
+        id, title, description, sortOrder, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun Goal.toDto() = GoalDto(
+        id, title, description, lifeDomainId, targetDate, status.name, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun Milestone.toDto() = MilestoneDto(
+        id, goalId, title, targetDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt,
+    )
+
+    private fun JournalEntry.toDto() = JournalEntryDto(
+        id, date, title, content, moodTag, lifeDomainId, goalId, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun ReflectionEntry.toDto() = ReflectionEntryDto(
+        id, date, templateType.name, title, promptsSummary, responseContent,
+        lifeDomainId, goalId, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun LearningItem.toDto() = LearningItemDto(
+        id, topic, resourceReference, notes, status.name, progressPercent,
+        lifeDomainId, goalId, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
+    private fun SkillCompetency.toDto() = SkillCompetencyDto(
+        id, name, level.name, practiceNotes, lifeDomainId, goalId, isArchived, archivedAt, createdAt, updatedAt,
+    )
+
     private companion object {
         val KNOWN_ROOT_KEYS = setOf(
             "format",
@@ -506,6 +872,15 @@ class BackupJsonCodec @Inject constructor() {
             "habits",
             "habitTargetHistories",
             "habitLogs",
+            "lifeVisionStatement",
+            "lifeDomains",
+            "personalValues",
+            "goals",
+            "milestones",
+            "journalEntries",
+            "reflectionEntries",
+            "learningItems",
+            "skillCompetencies",
         )
         val KNOWN_TASK_KEYS = setOf(
             "id", "title", "description", "status", "priority", "deadlineDate",
@@ -533,6 +908,37 @@ class BackupJsonCodec @Inject constructor() {
         val KNOWN_HABIT_LOG_KEYS = setOf(
             "id", "habitId", "targetHistoryId", "date", "recordedValue",
             "isCompleted", "note", "createdAt", "updatedAt",
+        )
+        val KNOWN_LIFE_DOMAIN_KEYS = setOf(
+            "id", "name", "description", "colorToken", "sortOrder",
+            "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_PERSONAL_VALUE_KEYS = setOf(
+            "id", "title", "description", "sortOrder", "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_GOAL_KEYS = setOf(
+            "id", "title", "description", "lifeDomainId", "targetDate", "status",
+            "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_MILESTONE_KEYS = setOf(
+            "id", "goalId", "title", "targetDate", "isCompleted", "completedAt",
+            "sortOrder", "createdAt", "updatedAt",
+        )
+        val KNOWN_JOURNAL_KEYS = setOf(
+            "id", "date", "title", "content", "moodTag", "lifeDomainId", "goalId",
+            "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_REFLECTION_KEYS = setOf(
+            "id", "date", "templateType", "title", "promptsSummary", "responseContent",
+            "lifeDomainId", "goalId", "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_LEARNING_KEYS = setOf(
+            "id", "topic", "resourceReference", "notes", "status", "progressPercent",
+            "lifeDomainId", "goalId", "isArchived", "archivedAt", "createdAt", "updatedAt",
+        )
+        val KNOWN_SKILL_KEYS = setOf(
+            "id", "name", "level", "practiceNotes", "lifeDomainId", "goalId",
+            "isArchived", "archivedAt", "createdAt", "updatedAt",
         )
     }
 }

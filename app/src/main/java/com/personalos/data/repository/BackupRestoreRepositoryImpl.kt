@@ -7,6 +7,7 @@ import com.personalos.data.local.dao.ActualActivityDao
 import com.personalos.data.local.dao.AppMetadataDao
 import com.personalos.data.local.dao.EventDao
 import com.personalos.data.local.dao.HabitDao
+import com.personalos.data.local.dao.P3GrowthDao
 import com.personalos.data.local.dao.TaskDao
 import com.personalos.data.local.dao.TimeBlockDao
 import com.personalos.data.local.database.PersonalOSDatabase
@@ -17,6 +18,7 @@ import com.personalos.domain.model.backup.BackupPayload
 import com.personalos.domain.model.backup.BackupValidationResult
 import com.personalos.domain.model.backup.RestoreExecutionResult
 import com.personalos.domain.repository.BackupRestoreRepository
+import com.personalos.domain.repository.P3GrowthRepository
 import javax.inject.Inject
 
 class BackupRestoreRepositoryImpl @Inject constructor(
@@ -27,11 +29,14 @@ class BackupRestoreRepositoryImpl @Inject constructor(
     private val eventDao: EventDao,
     private val actualActivityDao: ActualActivityDao,
     private val habitDao: HabitDao,
+    private val p3GrowthDao: P3GrowthDao,
     private val backupJsonCodec: BackupJsonCodec,
     private val timeProvider: TimeProvider,
 ) : BackupRestoreRepository {
 
     override suspend fun exportBackupJson(): String {
+        val vision = appMetadataDao.getByKey(P3GrowthRepository.KEY_LIFE_VISION_STATEMENT)
+            ?.value?.trim()?.ifBlank { null }
         val payload = BackupPayload(
             exportedAt = timeProvider.nowMillis(),
             tasks = taskDao.getAll().map { it.toDomain() },
@@ -41,6 +46,15 @@ class BackupRestoreRepositoryImpl @Inject constructor(
             habits = habitDao.getAllHabits().map { it.toDomain() },
             habitTargetHistories = habitDao.getAllTargetHistories().map { it.toDomain() },
             habitLogs = habitDao.getAllLogs().map { it.toDomain() },
+            lifeVisionStatement = vision,
+            lifeDomains = p3GrowthDao.getAllLifeDomains().map { it.toDomain() },
+            personalValues = p3GrowthDao.getAllPersonalValues().map { it.toDomain() },
+            goals = p3GrowthDao.getAllGoals().map { it.toDomain() },
+            milestones = p3GrowthDao.getAllMilestones().map { it.toDomain() },
+            journalEntries = p3GrowthDao.getAllJournalEntries().map { it.toDomain() },
+            reflectionEntries = p3GrowthDao.getAllReflectionEntries().map { it.toDomain() },
+            learningItems = p3GrowthDao.getAllLearningItems().map { it.toDomain() },
+            skillCompetencies = p3GrowthDao.getAllSkills().map { it.toDomain() },
         )
         return backupJsonCodec.encode(payload)
     }
@@ -74,6 +88,14 @@ class BackupRestoreRepositoryImpl @Inject constructor(
             )
 
             // Child-to-parent deletion preserving explicit foreign-key ordering
+            p3GrowthDao.deleteAllMilestones()
+            p3GrowthDao.deleteAllJournalEntries()
+            p3GrowthDao.deleteAllReflectionEntries()
+            p3GrowthDao.deleteAllLearningItems()
+            p3GrowthDao.deleteAllSkills()
+            p3GrowthDao.deleteAllGoals()
+            p3GrowthDao.deleteAllLifeDomains()
+            p3GrowthDao.deleteAllPersonalValues()
             habitDao.deleteAllLogs()
             habitDao.deleteAllTargetHistories()
             habitDao.deleteAllHabits()
@@ -83,6 +105,26 @@ class BackupRestoreRepositoryImpl @Inject constructor(
             eventDao.deleteAll()
 
             // Parent-to-child insertion
+            val vision = payload.lifeVisionStatement?.trim()?.ifBlank { null }
+            if (vision != null) {
+                appMetadataDao.upsert(
+                    AppMetadataEntity(
+                        key = P3GrowthRepository.KEY_LIFE_VISION_STATEMENT,
+                        value = vision,
+                        updatedAt = timeProvider.nowMillis(),
+                    ),
+                )
+            } else {
+                appMetadataDao.deleteByKey(P3GrowthRepository.KEY_LIFE_VISION_STATEMENT)
+            }
+            payload.lifeDomains.forEach { p3GrowthDao.upsertLifeDomain(it.toEntity()) }
+            payload.personalValues.forEach { p3GrowthDao.upsertPersonalValue(it.toEntity()) }
+            payload.goals.forEach { p3GrowthDao.upsertGoal(it.toEntity()) }
+            payload.milestones.forEach { p3GrowthDao.upsertMilestone(it.toEntity()) }
+            payload.journalEntries.forEach { p3GrowthDao.upsertJournalEntry(it.toEntity()) }
+            payload.reflectionEntries.forEach { p3GrowthDao.upsertReflectionEntry(it.toEntity()) }
+            payload.learningItems.forEach { p3GrowthDao.upsertLearningItem(it.toEntity()) }
+            payload.skillCompetencies.forEach { p3GrowthDao.upsertSkillCompetency(it.toEntity()) }
             payload.tasks.forEach { taskDao.upsert(it.toEntity()) }
             payload.timeBlocks.forEach { timeBlockDao.upsert(it.toEntity()) }
             payload.actualActivities.forEach { actualActivityDao.upsert(it.toEntity()) }
@@ -100,6 +142,14 @@ class BackupRestoreRepositoryImpl @Inject constructor(
             "habits" to payload.habits.size,
             "habitTargetHistories" to payload.habitTargetHistories.size,
             "habitLogs" to payload.habitLogs.size,
+            "lifeDomains" to payload.lifeDomains.size,
+            "personalValues" to payload.personalValues.size,
+            "goals" to payload.goals.size,
+            "milestones" to payload.milestones.size,
+            "journalEntries" to payload.journalEntries.size,
+            "reflectionEntries" to payload.reflectionEntries.size,
+            "learningItems" to payload.learningItems.size,
+            "skillCompetencies" to payload.skillCompetencies.size,
         )
         return RestoreExecutionResult(
             restoredCounts = counts,

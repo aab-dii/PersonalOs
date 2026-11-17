@@ -247,6 +247,62 @@ class PersonalOSMigrationTest {
         }
     }
 
+    @Test
+    fun migrate5To6_preservesPriorTablesAndCreatesP3GrowthTables() {
+        helper.createDatabase(TEST_DB, 5).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO tasks (
+                    id, title, description, status, priority, deadline_date,
+                    is_archived, archived_at, created_at, updated_at
+                ) VALUES (
+                    'task-v5-keep', 'Existing Task', NULL, 'NOT_STARTED', 'MEDIUM', NULL,
+                    0, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+        }
+
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            6,
+            true,
+            PersonalOSMigrations.MIGRATION_5_6,
+        ).use { db ->
+            db.query("SELECT id, title FROM tasks WHERE id = 'task-v5-keep'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Existing Task", cursor.getString(1))
+            }
+
+            db.execSQL(
+                """
+                INSERT INTO life_domains (
+                    id, name, description, color_token, sort_order,
+                    is_archived, archived_at, created_at, updated_at
+                ) VALUES (
+                    'dom-1', 'Wellbeing', NULL, NULL, 0, 0, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO goals (
+                    id, title, description, life_domain_id, target_date, status,
+                    is_archived, archived_at, created_at, updated_at
+                ) VALUES (
+                    'goal-1', 'Consistent Sleep', NULL, 'dom-1', '2026-12-31', 'ACTIVE',
+                    0, NULL, 1000, 1000
+                )
+                """.trimIndent(),
+            )
+            db.query("SELECT id, title, life_domain_id FROM goals WHERE id = 'goal-1'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Consistent Sleep", cursor.getString(1))
+                assertEquals("dom-1", cursor.getString(2))
+            }
+        }
+    }
+
     private companion object {
         const val TEST_DB = "personal_os_migration_test.db"
     }

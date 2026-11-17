@@ -6,6 +6,7 @@ import com.personalos.data.repository.ActualActivityRepositoryImpl
 import com.personalos.data.repository.BackupRestoreRepositoryImpl
 import com.personalos.data.repository.EventRepositoryImpl
 import com.personalos.data.repository.HabitRepositoryImpl
+import com.personalos.data.repository.P3GrowthRepositoryImpl
 import com.personalos.data.repository.TaskRepositoryImpl
 import com.personalos.data.repository.TemplateImportRepositoryImpl
 import com.personalos.data.repository.TimeBlockRepositoryImpl
@@ -13,6 +14,7 @@ import com.personalos.domain.repository.ActualActivityRepository
 import com.personalos.domain.repository.BackupRestoreRepository
 import com.personalos.domain.repository.EventRepository
 import com.personalos.domain.repository.HabitRepository
+import com.personalos.domain.repository.P3GrowthRepository
 import com.personalos.domain.repository.TaskRepository
 import com.personalos.domain.repository.TemplateImportRepository
 import com.personalos.domain.repository.TimeBlockRepository
@@ -62,4 +64,10 @@ abstract class RepositoryModule {
     abstract fun bindTemplateImportRepository(
         impl: TemplateImportRepositoryImpl,
     ): TemplateImportRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindP3GrowthRepository(
+        impl: P3GrowthRepositoryImpl,
+    ): P3GrowthRepository
 }

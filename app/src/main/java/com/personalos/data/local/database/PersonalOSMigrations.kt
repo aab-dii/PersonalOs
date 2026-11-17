@@ -254,4 +254,232 @@ object PersonalOSMigrations {
             )
         }
     }
+
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `life_domains` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `description` TEXT,
+                    `color_token` TEXT,
+                    `sort_order` INTEGER NOT NULL,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_life_domains_is_archived_sort_order` " +
+                    "ON `life_domains` (`is_archived`, `sort_order`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `personal_values` (
+                    `id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `description` TEXT,
+                    `sort_order` INTEGER NOT NULL,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_personal_values_is_archived_sort_order` " +
+                    "ON `personal_values` (`is_archived`, `sort_order`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `goals` (
+                    `id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `description` TEXT,
+                    `life_domain_id` TEXT,
+                    `target_date` TEXT,
+                    `status` TEXT NOT NULL,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`life_domain_id`) REFERENCES `life_domains`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_goals_life_domain_id` ON `goals` (`life_domain_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_goals_is_archived_status` ON `goals` (`is_archived`, `status`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `milestones` (
+                    `id` TEXT NOT NULL,
+                    `goal_id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `target_date` TEXT,
+                    `is_completed` INTEGER NOT NULL,
+                    `completed_at` INTEGER,
+                    `sort_order` INTEGER NOT NULL,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`goal_id`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_milestones_goal_id_sort_order` " +
+                    "ON `milestones` (`goal_id`, `sort_order`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `journal_entries` (
+                    `id` TEXT NOT NULL,
+                    `date` TEXT NOT NULL,
+                    `title` TEXT,
+                    `content` TEXT NOT NULL,
+                    `mood_tag` TEXT,
+                    `life_domain_id` TEXT,
+                    `goal_id` TEXT,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`life_domain_id`) REFERENCES `life_domains`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`goal_id`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_journal_entries_date_created_at` " +
+                    "ON `journal_entries` (`date`, `created_at`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_journal_entries_life_domain_id` " +
+                    "ON `journal_entries` (`life_domain_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_journal_entries_goal_id` ON `journal_entries` (`goal_id`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `reflection_entries` (
+                    `id` TEXT NOT NULL,
+                    `date` TEXT NOT NULL,
+                    `template_type` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `prompts_summary` TEXT NOT NULL,
+                    `response_content` TEXT NOT NULL,
+                    `life_domain_id` TEXT,
+                    `goal_id` TEXT,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`life_domain_id`) REFERENCES `life_domains`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`goal_id`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_reflection_entries_date_created_at` " +
+                    "ON `reflection_entries` (`date`, `created_at`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_reflection_entries_template_type` " +
+                    "ON `reflection_entries` (`template_type`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_reflection_entries_life_domain_id` " +
+                    "ON `reflection_entries` (`life_domain_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_reflection_entries_goal_id` " +
+                    "ON `reflection_entries` (`goal_id`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `learning_items` (
+                    `id` TEXT NOT NULL,
+                    `topic` TEXT NOT NULL,
+                    `resource_reference` TEXT,
+                    `notes` TEXT,
+                    `status` TEXT NOT NULL,
+                    `progress_percent` INTEGER NOT NULL,
+                    `life_domain_id` TEXT,
+                    `goal_id` TEXT,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`life_domain_id`) REFERENCES `life_domains`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`goal_id`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_learning_items_is_archived_status` " +
+                    "ON `learning_items` (`is_archived`, `status`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_learning_items_life_domain_id` " +
+                    "ON `learning_items` (`life_domain_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_learning_items_goal_id` " +
+                    "ON `learning_items` (`goal_id`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `skill_competencies` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `level` TEXT NOT NULL,
+                    `practice_notes` TEXT,
+                    `life_domain_id` TEXT,
+                    `goal_id` TEXT,
+                    `is_archived` INTEGER NOT NULL,
+                    `archived_at` INTEGER,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`life_domain_id`) REFERENCES `life_domains`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`goal_id`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_skill_competencies_is_archived_name` " +
+                    "ON `skill_competencies` (`is_archived`, `name`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_skill_competencies_life_domain_id` " +
+                    "ON `skill_competencies` (`life_domain_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_skill_competencies_goal_id` " +
+                    "ON `skill_competencies` (`goal_id`)",
+            )
+        }
+    }
 }

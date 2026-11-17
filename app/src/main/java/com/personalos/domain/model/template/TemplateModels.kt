@@ -31,12 +31,21 @@ data class TemplateTaskDef(
     val deadlineDate: String? = null,
 )
 
+data class TemplateLifeDomainDef(
+    val id: String? = null,
+    val name: String,
+    val description: String? = null,
+    val colorToken: String? = null,
+    val sortOrder: Int = 0,
+)
+
 data class TemplatePayload(
     val format: String = TEMPLATE_FORMAT_ID,
     val formatVersion: Int = CURRENT_TEMPLATE_FORMAT_VERSION,
     val templateName: String,
     val habits: List<TemplateHabitDef> = emptyList(),
     val tasks: List<TemplateTaskDef> = emptyList(),
+    val lifeDomains: List<TemplateLifeDomainDef> = emptyList(),
 )
 
 data class ImportConflictItem(
@@ -49,6 +58,7 @@ data class TemplateImportPreview(
     val templateName: String,
     val proposedHabitsCount: Int,
     val proposedTasksCount: Int,
+    val proposedLifeDomainsCount: Int = 0,
     val conflicts: List<ImportConflictItem>,
     val warnings: List<String>,
     val payload: TemplatePayload,
@@ -68,6 +78,7 @@ sealed interface TemplateValidationResult {
 data class TemplateImportExecutionResult(
     val importedHabitsCount: Int,
     val importedTasksCount: Int,
+    val importedLifeDomainsCount: Int = 0,
     val skippedConflictsCount: Int,
     val warnings: List<String>,
 )
