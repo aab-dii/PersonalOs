@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Personal OS</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_calendar">Calendar</string>
+    <string name="nav_growth">Growth</string>
+    <string name="nav_profile">Profile</string>
+
+    <string name="home_placeholder_subtitle">Daily Overview</string>
+    <string name="home_placeholder_description">Your calm workspace for today\'s priorities, upcoming activities, habit summary, and daily recap.</string>
+    <string name="calendar_placeholder_subtitle">Time &amp; Schedule</string>
+    <string name="calendar_placeholder_description">Plan daily and weekly time blocks, view scheduled events, and track actual activities.</string>
+    <string name="growth_placeholder_subtitle">Personal Growth</string>
+    <string name="growth_placeholder_description">Manage habits, tasks, goals, learning tracker, skills, journal, and structured reflections.</string>
+    <string name="profile_placeholder_subtitle">Life Direction &amp; Settings</string>
+    <string name="profile_placeholder_description">Customize life domains, life vision, guiding values, backup &amp; restore, and app theme.</string>
+    <string name="p0_foundation_badge">P0 Foundation Shell</string>
 </resources>
