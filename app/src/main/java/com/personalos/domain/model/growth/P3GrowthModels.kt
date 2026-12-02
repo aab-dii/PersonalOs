@@ -21,6 +21,7 @@ object SuggestedLifeDomains {
         LifeDomain(
             id = idGenerator(),
             name = name,
+            mission = null,
             description = null,
             colorToken = null,
             sortOrder = index,
@@ -35,6 +36,7 @@ object SuggestedLifeDomains {
 data class LifeDomain(
     val id: String,
     val name: String,
+    val mission: String? = null,
     val description: String? = null,
     val colorToken: String? = null,
     val sortOrder: Int = 0,

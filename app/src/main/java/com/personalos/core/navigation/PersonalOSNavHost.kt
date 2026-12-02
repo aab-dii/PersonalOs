@@ -2,6 +2,7 @@ package com.personalos.core.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -16,14 +17,25 @@ fun PersonalOSNavHost(
     navController: NavHostController,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onShowBottomBar: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
-    homeContent: @Composable () -> Unit = { HomeRoute() },
-    calendarContent: @Composable () -> Unit = { CalendarRoute() },
-    growthContent: @Composable () -> Unit = { GrowthRoute() },
+    homeContent: @Composable () -> Unit = {
+        HomeRoute(
+            onNavigateToCalendar = { navigateTopLevelDestination(navController, TopLevelDestination.CALENDAR) },
+            onNavigateToGrowth = { navigateTopLevelDestination(navController, TopLevelDestination.GROWTH) },
+        )
+    },
+    calendarContent: @Composable () -> Unit = {
+        CalendarRoute(onShowBottomBar = onShowBottomBar)
+    },
+    growthContent: @Composable () -> Unit = {
+        GrowthRoute(onShowBottomBar = onShowBottomBar)
+    },
     profileContent: @Composable () -> Unit = {
         ProfileRoute(
             themeMode = themeMode,
             onSelectThemeMode = onSelectThemeMode,
+            onShowBottomBar = onShowBottomBar,
         )
     },
 ) {
@@ -44,5 +56,18 @@ fun PersonalOSNavHost(
         composable(route = TopLevelDestination.PROFILE.route) {
             profileContent()
         }
+    }
+}
+
+private fun navigateTopLevelDestination(
+    navController: NavHostController,
+    destination: TopLevelDestination,
+) {
+    navController.navigate(destination.route) {
+        popUpTo(navController.graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
     }
 }

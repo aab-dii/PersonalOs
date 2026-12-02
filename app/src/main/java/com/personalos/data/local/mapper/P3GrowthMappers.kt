@@ -26,6 +26,7 @@ import com.personalos.domain.model.growth.SkillProficiencyLevel
 fun LifeDomainEntity.toDomain(): LifeDomain = LifeDomain(
     id = id,
     name = name,
+    mission = mission,
     description = description,
     colorToken = colorToken,
     sortOrder = sortOrder,
@@ -38,6 +39,7 @@ fun LifeDomainEntity.toDomain(): LifeDomain = LifeDomain(
 fun LifeDomain.toEntity(): LifeDomainEntity = LifeDomainEntity(
     id = id,
     name = name,
+    mission = mission,
     description = description,
     colorToken = colorToken,
     sortOrder = sortOrder,

@@ -13,11 +13,15 @@ import com.personalos.data.local.entity.HabitTargetHistoryEntity
 import com.personalos.data.local.entity.TaskEntity
 import com.personalos.data.local.entity.TimeBlockEntity
 import com.personalos.data.repository.BackupRestoreRepositoryImpl
+import com.personalos.data.repository.TaskRepositoryImpl
 import com.personalos.data.repository.TemplateImportRepositoryImpl
 import com.personalos.domain.model.HabitFrequency
 import com.personalos.domain.model.HabitTrackingType
+import com.personalos.domain.model.RecurrencePattern
 import com.personalos.domain.model.TaskPriority
+import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.template.ImportConflictStrategy
+import com.personalos.domain.model.template.StarterTemplates
 import com.personalos.domain.model.template.TemplateHabitDef
 import com.personalos.domain.model.template.TemplatePayload
 import com.personalos.domain.model.template.TemplateTaskDef
@@ -65,6 +69,7 @@ class BackupAndTemplateImportInstrumentedTest {
             appMetadataDao = database.appMetadataDao(),
             taskDao = database.taskDao(),
             timeBlockDao = database.timeBlockDao(),
+            timeBlockSeriesDao = database.timeBlockSeriesDao(),
             eventDao = database.eventDao(),
             actualActivityDao = database.actualActivityDao(),
             habitDao = database.habitDao(),
@@ -222,6 +227,130 @@ class BackupAndTemplateImportInstrumentedTest {
         assertEquals(1, importNewResult.importedTasksCount)
         assertEquals("Original Task", database.taskDao().getById("task-1")?.title)
         assertEquals(2, database.taskDao().getAll().size)
+    }
+
+    @Test
+    fun templateImport_createsLinkedTimeBlocksAndGoalsWithMilestones() = runTest {
+        val rawJson = templateRepo.encodeTemplateJson(StarterTemplates.deepWorkMakerDay)
+
+        val preview = templateRepo.previewTemplateImport(rawJson)
+        assertEquals(3, preview.proposedTimeBlocksCount)
+        assertEquals(2, preview.proposedTasksCount)
+        assertEquals(2, preview.proposedHabitsCount)
+        assertEquals(1, preview.proposedGoalsCount)
+        assertEquals(3, preview.proposedMilestonesCount)
+        assertEquals(1, preview.proposedLifeDomainsCount)
+
+        val applied = templateRepo.applyTemplateImport(rawJson, ImportConflictStrategy.SKIP_CONFLICTS)
+        assertEquals(3, applied.importedTimeBlocksCount)
+        assertEquals(2, applied.importedTasksCount)
+        assertEquals(2, applied.importedHabitsCount)
+        assertEquals(1, applied.importedGoalsCount)
+        assertEquals(3, applied.importedMilestonesCount)
+        assertEquals(1, applied.importedLifeDomainsCount)
+        assertEquals(0, applied.skippedConflictsCount)
+
+        val blocks = database.timeBlockDao().getAll()
+        assertEquals(3, blocks.size)
+        assertTrue(blocks.all { it.date == "2026-11-17" })
+        assertEquals("tpl-dw-task-spec", blocks.first().taskId)
+        assertEquals("tpl-dw-hab-focus", blocks.first().habitId)
+
+        val goals = database.p3GrowthDao().getAllGoals()
+        assertEquals(1, goals.size)
+        assertEquals("tpl-dw-dom-work", goals.first().lifeDomainId)
+        assertEquals("2026-12-01", goals.first().targetDate)
+        assertEquals(3, database.p3GrowthDao().getAllMilestones().size)
+
+        // Enrich existing LifeDomain mission & description in place without creating duplicates
+        val enrichJson = """
+            {
+              "format": "personal_os_template",
+              "formatVersion": 1,
+              "templateName": "Domain Enrichment",
+              "lifeDomains": [
+                {
+                  "name": "Career & Professional",
+                  "mission": "Craft dependable software with steady focus",
+                  "description": "Engineering craft, communication, and role growth"
+                }
+              ]
+            }
+        """.trimIndent()
+        val enriched = templateRepo.applyTemplateImport(enrichJson, ImportConflictStrategy.SKIP_CONFLICTS)
+        assertEquals(1, enriched.importedLifeDomainsCount)
+        assertEquals(0, enriched.skippedConflictsCount)
+        val domainsAfterEnrich = database.p3GrowthDao().getAllLifeDomains()
+        assertEquals(1, domainsAfterEnrich.size)
+        assertEquals("Craft dependable software with steady focus", domainsAfterEnrich.single().mission)
+        assertEquals("Engineering craft, communication, and role growth", domainsAfterEnrich.single().description)
+
+        // Second replay with null mission/description skips duplicate entities cleanly without overwriting mission/description
+        val replay = templateRepo.applyTemplateImport(rawJson, ImportConflictStrategy.SKIP_CONFLICTS)
+        assertEquals(0, replay.importedTimeBlocksCount)
+        assertEquals(0, replay.importedGoalsCount)
+        assertEquals(0, replay.importedLifeDomainsCount)
+        assertEquals(9, replay.skippedConflictsCount)
+        assertEquals(1, database.p3GrowthDao().getAllLifeDomains().size)
+        assertEquals(
+            "Craft dependable software with steady focus",
+            database.p3GrowthDao().getAllLifeDomains().single().mission,
+        )
+    }
+
+    @Test
+    fun templateImport_expandsRecurringTimeBlocksAndCompletesRecurringTask() = runTest {
+        val rawJson = """
+            {
+              "format": "personal_os_template",
+              "formatVersion": 1,
+              "templateName": "Recurring Routine",
+              "tasks": [
+                {
+                  "id": "tpl-rec-task",
+                  "title": "Daily Journal Triage",
+                  "priority": "MEDIUM",
+                  "dueDayOffset": 0,
+                  "recurrence": "DAILY"
+                }
+              ],
+              "timeBlocks": [
+                {
+                  "id": "tpl-rec-tb",
+                  "title": "Morning Focus",
+                  "startTime": "08:00",
+                  "endTime": "09:00",
+                  "dayOffset": 0,
+                  "recurrence": "DAILY",
+                  "repeatCount": 3,
+                  "taskId": "tpl-rec-task"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val preview = templateRepo.previewTemplateImport(rawJson)
+        assertEquals(3, preview.proposedTimeBlocksCount)
+        assertEquals(1, preview.proposedTasksCount)
+
+        val applied = templateRepo.applyTemplateImport(rawJson, ImportConflictStrategy.SKIP_CONFLICTS)
+        assertEquals(3, applied.importedTimeBlocksCount)
+        assertEquals(1, applied.importedTasksCount)
+
+        val blocks = database.timeBlockDao().getAll()
+        assertEquals(listOf("2026-11-17", "2026-11-18", "2026-11-19"), blocks.map { it.date })
+        assertTrue(blocks.all { it.taskId == "tpl-rec-task" })
+        assertEquals(3, blocks.map { it.id }.toSet().size)
+
+        val taskRepo = TaskRepositoryImpl(database, database.taskDao(), database.timeBlockDao())
+        taskRepo.updateStatus("tpl-rec-task", TaskStatus.COMPLETED, nowMillis = 100_000L)
+        val allTasks = database.taskDao().getAll()
+        assertEquals(2, allTasks.size)
+        val nextTask = allTasks.first { it.id != "tpl-rec-task" }
+        assertEquals("Daily Journal Triage", nextTask.title)
+        assertEquals("2026-11-18", nextTask.deadlineDate)
+        assertEquals(TaskStatus.NOT_STARTED.name, nextTask.status)
+        assertEquals(RecurrencePattern.DAILY.name, nextTask.recurrencePattern)
     }
 
     private suspend fun seedSampleDatabase() {

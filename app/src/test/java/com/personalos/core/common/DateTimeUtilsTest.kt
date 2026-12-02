@@ -1,5 +1,6 @@
 package com.personalos.core.common
 
+import com.personalos.ui.components.UiDateTimeFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -42,5 +43,15 @@ class DateTimeUtilsTest {
         assertThrows(DateTimeParseException::class.java) {
             DateTimeUtils.parseIsoDate("17-11-2026")
         }
+    }
+
+    @Test
+    fun formatFriendlyDate_returnsRelativeSameYearAndCrossYearLabels() {
+        val ref = "2026-11-18"
+        assertEquals("Today", UiDateTimeFormatter.formatFriendlyDate("2026-11-18", ref))
+        assertEquals("Tomorrow", UiDateTimeFormatter.formatFriendlyDate("2026-11-19", ref))
+        assertEquals("Yesterday", UiDateTimeFormatter.formatFriendlyDate("2026-11-17", ref))
+        assertEquals("Fri, 20 Nov", UiDateTimeFormatter.formatFriendlyDate("2026-11-20", ref))
+        assertEquals("Wed, 15 Jan 2025", UiDateTimeFormatter.formatFriendlyDate("2025-01-15", ref))
     }
 }

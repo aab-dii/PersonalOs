@@ -19,6 +19,7 @@ data class ActualActivity(
     val note: String? = null,
     val timeBlockId: String? = null,
     val taskId: String? = null,
+    val lifeDomainId: String? = null,
     val createdAt: Long,
     val updatedAt: Long,
 ) {
@@ -64,6 +65,7 @@ data class ActualActivity(
             category: String? = null,
             note: String? = null,
             taskId: String? = null,
+            lifeDomainId: String? = null,
             id: String = IdGenerator.newId(),
         ): ActualActivity = ActualActivity(
             id = id,
@@ -77,6 +79,7 @@ data class ActualActivity(
             note = note?.trim()?.ifBlank { null },
             timeBlockId = null,
             taskId = taskId,
+            lifeDomainId = lifeDomainId,
             createdAt = nowMillis,
             updatedAt = nowMillis,
         )

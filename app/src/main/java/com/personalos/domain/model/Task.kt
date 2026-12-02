@@ -13,6 +13,9 @@ data class Task(
     val status: TaskStatus = TaskStatus.NOT_STARTED,
     val priority: TaskPriority = TaskPriority.MEDIUM,
     val deadlineDate: String? = null,
+    val recurrencePattern: RecurrencePattern = RecurrencePattern.NONE,
+    val recurrenceDays: String? = null,
+    val lifeDomainId: String? = null,
     val isArchived: Boolean = false,
     val archivedAt: Long? = null,
     val createdAt: Long,
@@ -23,6 +26,9 @@ data class Task(
         require(title.isNotBlank()) { "Task title must not be blank" }
         if (deadlineDate != null) {
             DateTimeUtils.parseIsoDate(deadlineDate)
+        }
+        if (recurrenceDays != null) {
+            RecurrencePattern.parseRecurrenceDays(recurrenceDays)
         }
         require(updatedAt >= createdAt) {
             "Task updatedAt ($updatedAt) must not precede createdAt ($createdAt)"
@@ -42,6 +48,33 @@ data class Task(
         return copy(
             status = target,
             updatedAt = maxOf(nowMillis, updatedAt),
+        )
+    }
+
+    fun nextRecurringInstance(
+        newId: String,
+        fallbackBaseIsoDate: String,
+        nowMillis: Long,
+    ): Task? {
+        if (recurrencePattern == RecurrencePattern.NONE) return null
+        val baseDate = deadlineDate ?: fallbackBaseIsoDate
+        val nextDeadline = recurrencePattern.nextTaskOccurrenceDate(
+            currentIsoDate = baseDate,
+            recurrenceDays = recurrenceDays,
+        ) ?: return null
+        val timestamp = maxOf(nowMillis, updatedAt)
+        return Task(
+            id = newId,
+            title = title,
+            description = description,
+            status = TaskStatus.NOT_STARTED,
+            priority = priority,
+            deadlineDate = nextDeadline,
+            recurrencePattern = recurrencePattern,
+            recurrenceDays = recurrenceDays,
+            lifeDomainId = lifeDomainId,
+            createdAt = timestamp,
+            updatedAt = timestamp,
         )
     }
 

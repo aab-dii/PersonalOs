@@ -1,11 +1,14 @@
 package com.personalos.data.repository
 
 import androidx.room.withTransaction
+import com.personalos.core.common.DateTimeUtils
+import com.personalos.core.common.IdGenerator
 import com.personalos.data.local.dao.TaskDao
 import com.personalos.data.local.dao.TimeBlockDao
 import com.personalos.data.local.database.PersonalOSDatabase
 import com.personalos.data.local.mapper.toDomain
 import com.personalos.data.local.mapper.toEntity
+import com.personalos.domain.model.RecurrencePattern
 import com.personalos.domain.model.Task
 import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.TaskWithTimeBlocks
@@ -14,6 +17,7 @@ import com.personalos.domain.repository.TaskRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import java.time.ZoneId
 import javax.inject.Inject
 
 class TaskRepositoryImpl @Inject constructor(
@@ -73,6 +77,19 @@ class TaskRepositoryImpl @Inject constructor(
         val updated = current.updateStatus(targetStatus, nowMillis)
         if (updated != current) {
             taskDao.upsert(updated.toEntity())
+            if (current.status != TaskStatus.COMPLETED &&
+                targetStatus == TaskStatus.COMPLETED &&
+                current.recurrencePattern != RecurrencePattern.NONE
+            ) {
+                val todayIso = DateTimeUtils.toIsoDate(nowMillis, ZoneId.systemDefault())
+                current.nextRecurringInstance(
+                    newId = IdGenerator.newId(),
+                    fallbackBaseIsoDate = todayIso,
+                    nowMillis = nowMillis,
+                )?.let { nextTask ->
+                    taskDao.upsert(nextTask.toEntity())
+                }
+            }
         }
         updated
     }
@@ -93,6 +110,7 @@ class TaskRepositoryImpl @Inject constructor(
     override suspend fun scheduleTimeBlockForTask(
         taskId: String,
         timeBlock: TimeBlock,
+        inheritLifeDomainIfUnspecified: Boolean,
     ): TimeBlock = database.withTransaction {
         val task = taskDao.getById(taskId)?.toDomain()
             ?: throw NoSuchElementException("Task not found: $taskId")
@@ -103,7 +121,12 @@ class TaskRepositoryImpl @Inject constructor(
         require(timeBlock.taskId == taskId) {
             "TimeBlock taskId (${timeBlock.taskId}) must match target taskId ($taskId)"
         }
-        timeBlockDao.upsert(timeBlock.toEntity())
-        timeBlock
+        val resolvedBlock = if (inheritLifeDomainIfUnspecified && timeBlock.lifeDomainId == null) {
+            timeBlock.copy(lifeDomainId = task.lifeDomainId)
+        } else {
+            timeBlock
+        }
+        timeBlockDao.upsert(resolvedBlock.toEntity())
+        resolvedBlock
     }
 }

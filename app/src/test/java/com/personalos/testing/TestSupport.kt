@@ -1,5 +1,7 @@
 package com.personalos.testing
 
+import com.personalos.core.common.DateTimeUtils
+import com.personalos.core.common.IdGenerator
 import com.personalos.core.common.TimeProvider
 import com.personalos.domain.model.ActualActivity
 import com.personalos.domain.model.Event
@@ -7,10 +9,13 @@ import com.personalos.domain.model.Habit
 import com.personalos.domain.model.HabitFrequency
 import com.personalos.domain.model.HabitLog
 import com.personalos.domain.model.HabitTargetHistory
+import com.personalos.domain.model.RecurrencePattern
 import com.personalos.domain.model.Task
 import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.TaskWithTimeBlocks
 import com.personalos.domain.model.TimeBlock
+import com.personalos.domain.model.TimeBlockSeries
+import com.personalos.domain.model.TimeBlockSeriesHelper
 import com.personalos.domain.model.TimeBlockStatus
 import com.personalos.domain.model.growth.Goal
 import com.personalos.domain.model.growth.GoalStatus
@@ -94,9 +99,173 @@ class FakeTimeBlockRepository(
     private val activityRepo: FakeActualActivityRepository,
 ) : TimeBlockRepository {
     val items = MutableStateFlow<List<TimeBlock>>(emptyList())
+    val seriesItems = MutableStateFlow<List<TimeBlockSeries>>(emptyList())
 
     override suspend fun upsert(timeBlock: TimeBlock) {
         items.value = items.value.filterNot { it.id == timeBlock.id } + timeBlock
+    }
+
+    override suspend fun createSeries(blocks: List<TimeBlock>) {
+        blocks.forEach { block ->
+            val slot = block.seriesOccurrenceDate ?: block.date
+            val duplicate = block.seriesId != null && items.value.any {
+                it.seriesId == block.seriesId && (it.seriesOccurrenceDate ?: it.date) == slot
+            }
+            if (!duplicate) {
+                upsert(block)
+            }
+        }
+    }
+
+    override suspend fun createRecurringSeries(
+        series: TimeBlockSeries,
+        initialBlocks: List<TimeBlock>,
+    ) {
+        seriesItems.value = seriesItems.value.filterNot { it.id == series.id } + series
+        createSeries(initialBlocks)
+    }
+
+    override suspend fun getSeriesById(seriesId: String): TimeBlockSeries? =
+        seriesItems.value.find { it.id == seriesId }
+
+    override suspend fun ensureRollingSeriesGenerated(
+        todayIso: String,
+        requestedRangeEndIso: String?,
+        nowMillis: Long,
+    ): Int {
+        val horizonDate = TimeBlockSeriesHelper.computeRollingHorizonDate(todayIso, requestedRangeEndIso)
+        var inserted = 0
+        for (series in seriesItems.value.filter { it.isActive }) {
+            val existingSlots = items.value
+                .filter { it.seriesId == series.id }
+                .mapTo(HashSet()) { it.seriesOccurrenceDate ?: it.date }
+            val candidates = TimeBlockSeriesHelper.expandRollingDates(series, todayIso, horizonDate)
+            val missing = candidates.filter { it !in existingSlots }
+            if (missing.isNotEmpty()) {
+                val newBlocks = TimeBlockSeriesHelper.buildBlocksForDates(series, missing, nowMillis)
+                createSeries(newBlocks)
+                inserted += newBlocks.size
+            }
+        }
+        return inserted
+    }
+
+    override suspend fun getBySeriesId(seriesId: String): List<TimeBlock> =
+        items.value.filter { it.seriesId == seriesId }.sortedWith(compareBy({ it.date }, { it.startAt }))
+
+    override suspend fun updateThisAndUpcomingPlanned(
+        seriesId: String,
+        pivotDate: String,
+        replacementBlocks: List<TimeBlock>,
+    ) {
+        deleteThisAndUpcomingPlanned(seriesId, pivotDate)
+        createSeries(replacementBlocks)
+    }
+
+    override suspend fun updateSeriesAndUpcomingPlanned(
+        pivotBlock: TimeBlock,
+        title: String,
+        newPivotDate: String,
+        startHm: String,
+        endHm: String,
+        taskId: String?,
+        lifeDomainId: String?,
+        note: String?,
+        recurrence: RecurrencePattern,
+        recurrenceDays: String?,
+        nowMillis: Long,
+    ): List<TimeBlock> {
+        val seriesId = pivotBlock.seriesId ?: error("No seriesId")
+        val pivotSlotDate = pivotBlock.seriesOccurrenceDate ?: pivotBlock.date
+        items.value = items.value.filterNot {
+            it.seriesId == seriesId &&
+                it.status == TimeBlockStatus.PLANNED &&
+                (it.seriesOccurrenceDate ?: it.date) >= pivotSlotDate
+        }
+        val existingSeries = getSeriesById(seriesId)
+        val normalizedDays = if (recurrence == RecurrencePattern.CUSTOM_DAYS) {
+            RecurrencePattern.normalizeRecurrenceDays(recurrenceDays)
+        } else {
+            null
+        }
+        val sameCycle = existingSeries != null &&
+            existingSeries.recurrencePattern == recurrence &&
+            existingSeries.recurrenceDays == normalizedDays &&
+            newPivotDate == pivotSlotDate
+        val anchor = if (sameCycle) existingSeries.anchorDate else newPivotDate
+        val cleanupFrom = minOf(pivotSlotDate, newPivotDate)
+        val remainingExclusions = existingSeries?.excludedDates?.filterTo(sortedSetOf()) { it < cleanupFrom }.orEmpty()
+        val updatedSeries = TimeBlockSeries(
+            id = seriesId,
+            title = title.trim(),
+            startTime = startHm.trim(),
+            endTime = endHm.trim(),
+            zoneId = pivotBlock.zoneId,
+            recurrencePattern = recurrence,
+            recurrenceDays = normalizedDays,
+            anchorDate = anchor,
+            endDate = null,
+            isActive = recurrence != RecurrencePattern.NONE,
+            excludedDates = remainingExclusions,
+            taskId = taskId,
+            lifeDomainId = lifeDomainId,
+            note = note?.trim()?.ifBlank { null },
+            createdAt = existingSeries?.createdAt ?: nowMillis,
+            updatedAt = maxOf(nowMillis, existingSeries?.updatedAt ?: nowMillis),
+        )
+        if (existingSeries != null || recurrence != RecurrencePattern.NONE) {
+            seriesItems.value = seriesItems.value.filterNot { it.id == seriesId } + updatedSeries
+        }
+        val existingSlots = getBySeriesId(seriesId).mapTo(HashSet()) { it.seriesOccurrenceDate ?: it.date }
+        val candidates = if (recurrence == RecurrencePattern.NONE) {
+            listOf(newPivotDate)
+        } else {
+            val horizon = TimeBlockSeriesHelper.computeRollingHorizonDate(newPivotDate)
+            TimeBlockSeriesHelper.expandRollingDates(updatedSeries, newPivotDate, horizon)
+        }.filter { it !in existingSlots }
+        val blocks = TimeBlockSeriesHelper.buildBlocksForDates(updatedSeries, candidates, nowMillis)
+        createSeries(blocks)
+        return blocks
+    }
+
+    override suspend fun deleteThisAndUpcomingPlanned(
+        seriesId: String,
+        pivotDate: String,
+        nowMillis: Long,
+    ): Int {
+        val before = items.value.size
+        items.value = items.value.filterNot {
+            it.seriesId == seriesId &&
+                it.status == TimeBlockStatus.PLANNED &&
+                (it.seriesOccurrenceDate ?: it.date) >= pivotDate
+        }
+        getSeriesById(seriesId)?.let { series ->
+            val candidateEnd = DateTimeUtils.toIsoDate(DateTimeUtils.parseIsoDate(pivotDate).minusDays(1L))
+            val updatedEnd = if (series.endDate != null && series.endDate < candidateEnd) series.endDate else candidateEnd
+            seriesItems.value = seriesItems.value.filterNot { it.id == seriesId } + series.copy(
+                endDate = updatedEnd,
+                isActive = series.isActive && updatedEnd >= series.anchorDate,
+                updatedAt = maxOf(nowMillis, series.updatedAt),
+            )
+        }
+        return before - items.value.size
+    }
+
+    override suspend fun deleteAllPlannedInSeries(
+        seriesId: String,
+        nowMillis: Long,
+    ): Int {
+        val before = items.value.size
+        items.value = items.value.filterNot {
+            it.seriesId == seriesId && it.status == TimeBlockStatus.PLANNED
+        }
+        getSeriesById(seriesId)?.let { series ->
+            seriesItems.value = seriesItems.value.filterNot { it.id == seriesId } + series.copy(
+                isActive = false,
+                updatedAt = maxOf(nowMillis, series.updatedAt),
+            )
+        }
+        return before - items.value.size
     }
 
     override suspend fun getById(id: String): TimeBlock? = items.value.find { it.id == id }
@@ -149,6 +318,7 @@ class FakeTimeBlockRepository(
             note = completed.note,
             timeBlockId = completed.id,
             taskId = completed.taskId,
+            lifeDomainId = completed.lifeDomainId,
             createdAt = nowMillis,
             updatedAt = nowMillis,
         )
@@ -170,8 +340,22 @@ class FakeTimeBlockRepository(
         return updated
     }
 
-    override suspend fun deleteById(id: String) {
+    override suspend fun deleteById(
+        id: String,
+        nowMillis: Long,
+    ) {
+        val existing = items.value.find { it.id == id }
         items.value = items.value.filterNot { it.id == id }
+        val seriesId = existing?.seriesId
+        if (seriesId != null) {
+            getSeriesById(seriesId)?.let { series ->
+                val slotDate = existing.seriesOccurrenceDate ?: existing.date
+                seriesItems.value = seriesItems.value.filterNot { it.id == seriesId } + series.copy(
+                    excludedDates = series.excludedDates + slotDate,
+                    updatedAt = maxOf(nowMillis, series.updatedAt),
+                )
+            }
+        }
     }
 }
 
@@ -331,6 +515,19 @@ class FakeTaskRepository(
         val current = getById(id) ?: throw NoSuchElementException(id)
         val updated = current.updateStatus(targetStatus, nowMillis)
         upsert(updated)
+        if (current.status != TaskStatus.COMPLETED &&
+            targetStatus == TaskStatus.COMPLETED &&
+            current.recurrencePattern != RecurrencePattern.NONE
+        ) {
+            val todayIso = DateTimeUtils.toIsoDate(nowMillis, java.time.ZoneId.systemDefault())
+            current.nextRecurringInstance(
+                newId = IdGenerator.newId(),
+                fallbackBaseIsoDate = todayIso,
+                nowMillis = nowMillis,
+            )?.let { nextTask ->
+                upsert(nextTask)
+            }
+        }
         return updated
     }
 
@@ -341,9 +538,19 @@ class FakeTaskRepository(
         return archived
     }
 
-    override suspend fun scheduleTimeBlockForTask(taskId: String, timeBlock: TimeBlock): TimeBlock {
-        timeBlockRepo.upsert(timeBlock)
-        return timeBlock
+    override suspend fun scheduleTimeBlockForTask(
+        taskId: String,
+        timeBlock: TimeBlock,
+        inheritLifeDomainIfUnspecified: Boolean,
+    ): TimeBlock {
+        val task = getById(taskId)
+        val resolved = if (inheritLifeDomainIfUnspecified && timeBlock.lifeDomainId == null && task != null) {
+            timeBlock.copy(lifeDomainId = task.lifeDomainId)
+        } else {
+            timeBlock
+        }
+        timeBlockRepo.upsert(resolved)
+        return resolved
     }
 }
 
@@ -377,6 +584,8 @@ class FakeP3GrowthRepository : P3GrowthRepository {
 
     override fun observeActiveLifeDomains(): Flow<List<LifeDomain>> =
         domains.map { list -> list.filter { !it.isArchived } }
+
+    override fun observeAllLifeDomains(): Flow<List<LifeDomain>> = domains
 
     override suspend fun upsertLifeDomain(domain: LifeDomain) {
         domains.value = domains.value.filterNot { it.id == domain.id } + domain

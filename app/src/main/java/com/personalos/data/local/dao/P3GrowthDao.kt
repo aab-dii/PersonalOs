@@ -24,6 +24,9 @@ interface P3GrowthDao {
     @Query("SELECT * FROM life_domains WHERE is_archived = 0 ORDER BY sort_order ASC, created_at ASC")
     fun observeActiveLifeDomains(): Flow<List<LifeDomainEntity>>
 
+    @Query("SELECT * FROM life_domains ORDER BY sort_order ASC, created_at ASC")
+    fun observeAllLifeDomains(): Flow<List<LifeDomainEntity>>
+
     @Query("SELECT * FROM life_domains WHERE id = :id LIMIT 1")
     suspend fun getLifeDomainById(id: String): LifeDomainEntity?
 

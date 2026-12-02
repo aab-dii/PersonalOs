@@ -8,10 +8,12 @@ import com.personalos.domain.model.HabitFrequency
 import com.personalos.domain.model.HabitLog
 import com.personalos.domain.model.HabitTargetHistory
 import com.personalos.domain.model.HabitTrackingType
+import com.personalos.domain.model.RecurrencePattern
 import com.personalos.domain.model.Task
 import com.personalos.domain.model.TaskPriority
 import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.TimeBlock
+import com.personalos.domain.model.TimeBlockSeries
 import com.personalos.domain.model.TimeBlockStatus
 import com.personalos.domain.model.backup.BACKUP_FORMAT_ID
 import com.personalos.domain.model.backup.BackupPayload
@@ -48,6 +50,7 @@ class BackupJsonCodec @Inject constructor() {
             appSchemaVersion = payload.appSchemaVersion,
             tasks = payload.tasks.map { it.toDto() },
             timeBlocks = payload.timeBlocks.map { it.toDto() },
+            timeBlockSeries = payload.timeBlockSeries.map { it.toDto() },
             events = payload.events.map { it.toDto() },
             actualActivities = payload.actualActivities.map { it.toDto() },
             habits = payload.habits.map { it.toDto() },
@@ -110,6 +113,12 @@ class BackupJsonCodec @Inject constructor() {
             root["timeBlocks"] as? JsonArray,
             KNOWN_TIME_BLOCK_KEYS,
             "timeBlocks",
+            warnings,
+        )
+        JsonValidationSupport.collectUnknownArrayItemKeys(
+            root["timeBlockSeries"] as? JsonArray,
+            KNOWN_TIME_BLOCK_SERIES_KEYS,
+            "timeBlockSeries",
             warnings,
         )
         JsonValidationSupport.collectUnknownArrayItemKeys(
@@ -218,6 +227,12 @@ class BackupJsonCodec @Inject constructor() {
                 null
             }
         }
+        val timeBlockSeries = dto.timeBlockSeries.mapIndexedNotNull { idx, item ->
+            runCatching { item.toDomain() }.getOrElse { ex ->
+                errors += "timeBlockSeries[$idx]: ${ex.message ?: "invalid timeBlockSeries"}"
+                null
+            }
+        }
         val events = dto.events.mapIndexedNotNull { idx, item ->
             runCatching { item.toDomain(defaultZoneId = "UTC") }.getOrElse { ex ->
                 errors += "events[$idx]: ${ex.message ?: "invalid event"}"
@@ -299,6 +314,7 @@ class BackupJsonCodec @Inject constructor() {
 
         JsonValidationSupport.findDuplicateIds(tasks.map { it.id }, "Task", errors)
         JsonValidationSupport.findDuplicateIds(timeBlocks.map { it.id }, "TimeBlock", errors)
+        JsonValidationSupport.findDuplicateIds(timeBlockSeries.map { it.id }, "TimeBlockSeries", errors)
         JsonValidationSupport.findDuplicateIds(events.map { it.id }, "Event", errors)
         JsonValidationSupport.findDuplicateIds(actualActivities.map { it.id }, "ActualActivity", errors)
         JsonValidationSupport.findDuplicateIds(habits.map { it.id }, "Habit", errors)
@@ -377,6 +393,58 @@ class BackupJsonCodec @Inject constructor() {
         validateOptionalP3Refs("LearningItem", learningItems.map { Triple(it.id, it.lifeDomainId, it.goalId) }, lifeDomainIds, goalIds, errors)
         validateOptionalP3Refs("SkillCompetency", skillCompetencies.map { Triple(it.id, it.lifeDomainId, it.goalId) }, lifeDomainIds, goalIds, errors)
 
+        val sanitizedTasks = tasks.mapIndexed { idx, task ->
+            val domainId = task.lifeDomainId
+            if (domainId != null && domainId !in lifeDomainIds) {
+                warnings += "tasks[$idx] ('${task.id}') referenced unknown lifeDomainId '$domainId'; reset to null."
+                task.copy(lifeDomainId = null)
+            } else {
+                task
+            }
+        }
+        val sanitizedTimeBlocks = timeBlocks.mapIndexed { idx, block ->
+            val domainId = block.lifeDomainId
+            if (domainId != null && domainId !in lifeDomainIds) {
+                warnings += "timeBlocks[$idx] ('${block.id}') referenced unknown lifeDomainId '$domainId'; reset to null."
+                block.copy(lifeDomainId = null)
+            } else {
+                block
+            }
+        }
+        val sanitizedActivities = actualActivities.mapIndexed { idx, activity ->
+            val domainId = activity.lifeDomainId
+            if (domainId != null && domainId !in lifeDomainIds) {
+                warnings += "actualActivities[$idx] ('${activity.id}') referenced unknown lifeDomainId '$domainId'; reset to null."
+                activity.copy(lifeDomainId = null)
+            } else {
+                activity
+            }
+        }
+        val sanitizedHabits = habits.mapIndexed { idx, habit ->
+            val domainId = habit.lifeDomainId
+            if (domainId != null && domainId !in lifeDomainIds) {
+                warnings += "habits[$idx] ('${habit.id}') referenced unknown lifeDomainId '$domainId'; reset to null."
+                habit.copy(lifeDomainId = null)
+            } else {
+                habit
+            }
+        }
+
+        val sanitizedTimeBlockSeries = timeBlockSeries.mapIndexed { idx, series ->
+            var updated = series
+            val tId = series.taskId
+            if (tId != null && tId !in taskIds) {
+                warnings += "timeBlockSeries[$idx] ('${series.id}') referenced unknown taskId '$tId'; reset to null."
+                updated = updated.copy(taskId = null)
+            }
+            val dId = series.lifeDomainId
+            if (dId != null && dId !in lifeDomainIds) {
+                warnings += "timeBlockSeries[$idx] ('${series.id}') referenced unknown lifeDomainId '$dId'; reset to null."
+                updated = updated.copy(lifeDomainId = null)
+            }
+            updated
+        }
+
         if (errors.isNotEmpty()) {
             return BackupValidationResult.Invalid(errors)
         }
@@ -387,13 +455,14 @@ class BackupJsonCodec @Inject constructor() {
                 formatVersion = CURRENT_BACKUP_FORMAT_VERSION,
                 exportedAt = dto.exportedAt,
                 appSchemaVersion = dto.appSchemaVersion,
-                timeBlocks = timeBlocks,
+                timeBlocks = sanitizedTimeBlocks,
+                timeBlockSeries = sanitizedTimeBlockSeries,
                 events = events,
-                actualActivities = actualActivities,
-                habits = habits,
+                actualActivities = sanitizedActivities,
+                habits = sanitizedHabits,
                 habitTargetHistories = histories,
                 habitLogs = logs,
-                tasks = tasks,
+                tasks = sanitizedTasks,
                 lifeVisionStatement = dto.lifeVisionStatement?.trim()?.ifBlank { null },
                 lifeDomains = lifeDomains,
                 personalValues = personalValues,
@@ -431,9 +500,10 @@ class BackupJsonCodec @Inject constructor() {
         val format: String,
         val formatVersion: Int,
         val exportedAt: Long,
-        val appSchemaVersion: Int = 6,
+        val appSchemaVersion: Int = 8,
         val tasks: List<TaskDto> = emptyList(),
         val timeBlocks: List<TimeBlockDto> = emptyList(),
+        val timeBlockSeries: List<TimeBlockSeriesDto> = emptyList(),
         val events: List<EventDto> = emptyList(),
         val actualActivities: List<ActualActivityDto> = emptyList(),
         val habits: List<HabitDto> = emptyList(),
@@ -458,6 +528,9 @@ class BackupJsonCodec @Inject constructor() {
         val status: String = TaskStatus.NOT_STARTED.name,
         val priority: String = TaskPriority.MEDIUM.name,
         val deadlineDate: String? = null,
+        val recurrencePattern: String = RecurrencePattern.NONE.name,
+        val recurrenceDays: String? = null,
+        val lifeDomainId: String? = null,
         val isArchived: Boolean = false,
         val archivedAt: Long? = null,
         val createdAt: Long,
@@ -470,6 +543,9 @@ class BackupJsonCodec @Inject constructor() {
             status = TaskStatus.valueOf(status),
             priority = TaskPriority.valueOf(priority),
             deadlineDate = deadlineDate,
+            recurrencePattern = RecurrencePattern.valueOf(recurrencePattern),
+            recurrenceDays = recurrenceDays?.trim()?.ifBlank { null },
+            lifeDomainId = lifeDomainId?.trim()?.ifBlank { null },
             isArchived = isArchived,
             archivedAt = archivedAt,
             createdAt = createdAt,
@@ -488,6 +564,9 @@ class BackupJsonCodec @Inject constructor() {
         val status: String = TimeBlockStatus.PLANNED.name,
         val taskId: String? = null,
         val habitId: String? = null,
+        val lifeDomainId: String? = null,
+        val seriesId: String? = null,
+        val seriesOccurrenceDate: String? = null,
         val note: String? = null,
         val createdAt: Long,
         val updatedAt: Long,
@@ -502,6 +581,48 @@ class BackupJsonCodec @Inject constructor() {
             status = TimeBlockStatus.valueOf(status),
             taskId = taskId,
             habitId = habitId,
+            lifeDomainId = lifeDomainId?.trim()?.ifBlank { null },
+            seriesId = seriesId?.trim()?.ifBlank { null },
+            seriesOccurrenceDate = seriesOccurrenceDate?.trim()?.ifBlank { null },
+            note = note?.trim()?.ifBlank { null },
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+    }
+
+    @Serializable
+    private data class TimeBlockSeriesDto(
+        val id: String,
+        val title: String,
+        val startTime: String,
+        val endTime: String,
+        val zoneId: String = "UTC",
+        val recurrencePattern: String,
+        val recurrenceDays: String? = null,
+        val anchorDate: String,
+        val endDate: String? = null,
+        val isActive: Boolean = true,
+        val excludedDates: List<String> = emptyList(),
+        val taskId: String? = null,
+        val lifeDomainId: String? = null,
+        val note: String? = null,
+        val createdAt: Long,
+        val updatedAt: Long,
+    ) {
+        fun toDomain(): TimeBlockSeries = TimeBlockSeries(
+            id = id,
+            title = title.trim(),
+            startTime = startTime,
+            endTime = endTime,
+            zoneId = zoneId,
+            recurrencePattern = RecurrencePattern.valueOf(recurrencePattern),
+            recurrenceDays = recurrenceDays?.trim()?.ifBlank { null },
+            anchorDate = anchorDate,
+            endDate = endDate?.trim()?.ifBlank { null },
+            isActive = isActive,
+            excludedDates = excludedDates.mapNotNull { it.trim().ifBlank { null } }.toSortedSet(),
+            taskId = taskId?.trim()?.ifBlank { null },
+            lifeDomainId = lifeDomainId?.trim()?.ifBlank { null },
             note = note?.trim()?.ifBlank { null },
             createdAt = createdAt,
             updatedAt = updatedAt,
@@ -550,6 +671,7 @@ class BackupJsonCodec @Inject constructor() {
         val note: String? = null,
         val timeBlockId: String? = null,
         val taskId: String? = null,
+        val lifeDomainId: String? = null,
         val createdAt: Long,
         val updatedAt: Long,
     ) {
@@ -565,6 +687,7 @@ class BackupJsonCodec @Inject constructor() {
             note = note?.trim()?.ifBlank { null },
             timeBlockId = timeBlockId,
             taskId = taskId,
+            lifeDomainId = lifeDomainId?.trim()?.ifBlank { null },
             createdAt = createdAt,
             updatedAt = updatedAt,
         )
@@ -578,6 +701,7 @@ class BackupJsonCodec @Inject constructor() {
         val trackingType: String,
         val frequency: String,
         val unit: String? = null,
+        val lifeDomainId: String? = null,
         val isArchived: Boolean = false,
         val archivedAt: Long? = null,
         val createdAt: Long,
@@ -590,6 +714,7 @@ class BackupJsonCodec @Inject constructor() {
             trackingType = HabitTrackingType.valueOf(trackingType),
             frequency = HabitFrequency.valueOf(frequency),
             unit = unit?.trim()?.ifBlank { null },
+            lifeDomainId = lifeDomainId?.trim()?.ifBlank { null },
             isArchived = isArchived,
             archivedAt = archivedAt,
             createdAt = createdAt,
@@ -644,11 +769,43 @@ class BackupJsonCodec @Inject constructor() {
     }
 
     private fun Task.toDto() = TaskDto(
-        id, title, description, status.name, priority.name, deadlineDate, isArchived, archivedAt, createdAt, updatedAt,
+        id = id,
+        title = title,
+        description = description,
+        status = status.name,
+        priority = priority.name,
+        deadlineDate = deadlineDate,
+        recurrencePattern = recurrencePattern.name,
+        recurrenceDays = recurrenceDays,
+        lifeDomainId = lifeDomainId,
+        isArchived = isArchived,
+        archivedAt = archivedAt,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
     )
 
     private fun TimeBlock.toDto() = TimeBlockDto(
-        id, title, date, startAt, endAt, zoneId, status.name, taskId, habitId, note, createdAt, updatedAt,
+        id, title, date, startAt, endAt, zoneId, status.name, taskId, habitId,
+        lifeDomainId, seriesId, seriesOccurrenceDate, note, createdAt, updatedAt,
+    )
+
+    private fun TimeBlockSeries.toDto() = TimeBlockSeriesDto(
+        id = id,
+        title = title,
+        startTime = startTime,
+        endTime = endTime,
+        zoneId = zoneId,
+        recurrencePattern = recurrencePattern.name,
+        recurrenceDays = recurrenceDays,
+        anchorDate = anchorDate,
+        endDate = endDate,
+        isActive = isActive,
+        excludedDates = excludedDates.toList(),
+        taskId = taskId,
+        lifeDomainId = lifeDomainId,
+        note = note,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
     )
 
     private fun Event.toDto() = EventDto(
@@ -656,11 +813,13 @@ class BackupJsonCodec @Inject constructor() {
     )
 
     private fun ActualActivity.toDto() = ActualActivityDto(
-        id, name, date, durationMillis, startAt, endAt, zoneId, category, note, timeBlockId, taskId, createdAt, updatedAt,
+        id, name, date, durationMillis, startAt, endAt, zoneId, category, note,
+        timeBlockId, taskId, lifeDomainId, createdAt, updatedAt,
     )
 
     private fun Habit.toDto() = HabitDto(
-        id, name, description, trackingType.name, frequency.name, unit, isArchived, archivedAt, createdAt, updatedAt,
+        id, name, description, trackingType.name, frequency.name, unit,
+        lifeDomainId, isArchived, archivedAt, createdAt, updatedAt,
     )
 
     private fun HabitTargetHistory.toDto() = HabitTargetHistoryDto(
@@ -675,6 +834,7 @@ class BackupJsonCodec @Inject constructor() {
     private data class LifeDomainDto(
         val id: String,
         val name: String,
+        val mission: String? = null,
         val description: String? = null,
         val colorToken: String? = null,
         val sortOrder: Int = 0,
@@ -684,8 +844,16 @@ class BackupJsonCodec @Inject constructor() {
         val updatedAt: Long,
     ) {
         fun toDomain() = LifeDomain(
-            id, name.trim(), description?.trim()?.ifBlank { null }, colorToken?.trim()?.ifBlank { null },
-            sortOrder, isArchived, archivedAt, createdAt, updatedAt,
+            id = id,
+            name = name.trim(),
+            mission = mission?.trim()?.ifBlank { null },
+            description = description?.trim()?.ifBlank { null },
+            colorToken = colorToken?.trim()?.ifBlank { null },
+            sortOrder = sortOrder,
+            isArchived = isArchived,
+            archivedAt = archivedAt,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
         )
     }
 
@@ -826,7 +994,16 @@ class BackupJsonCodec @Inject constructor() {
     }
 
     private fun LifeDomain.toDto() = LifeDomainDto(
-        id, name, description, colorToken, sortOrder, isArchived, archivedAt, createdAt, updatedAt,
+        id = id,
+        name = name,
+        mission = mission,
+        description = description,
+        colorToken = colorToken,
+        sortOrder = sortOrder,
+        isArchived = isArchived,
+        archivedAt = archivedAt,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
     )
 
     private fun PersonalValue.toDto() = PersonalValueDto(
@@ -867,6 +1044,7 @@ class BackupJsonCodec @Inject constructor() {
             "appSchemaVersion",
             "tasks",
             "timeBlocks",
+            "timeBlockSeries",
             "events",
             "actualActivities",
             "habits",
@@ -884,11 +1062,17 @@ class BackupJsonCodec @Inject constructor() {
         )
         val KNOWN_TASK_KEYS = setOf(
             "id", "title", "description", "status", "priority", "deadlineDate",
+            "recurrencePattern", "recurrenceDays", "lifeDomainId",
             "isArchived", "archivedAt", "createdAt", "updatedAt",
         )
         val KNOWN_TIME_BLOCK_KEYS = setOf(
             "id", "title", "date", "startAt", "endAt", "zoneId", "status",
-            "taskId", "habitId", "note", "createdAt", "updatedAt",
+            "taskId", "habitId", "lifeDomainId", "seriesId", "seriesOccurrenceDate", "note", "createdAt", "updatedAt",
+        )
+        val KNOWN_TIME_BLOCK_SERIES_KEYS = setOf(
+            "id", "title", "startTime", "endTime", "zoneId", "recurrencePattern", "recurrenceDays",
+            "anchorDate", "endDate", "isActive", "excludedDates", "taskId", "lifeDomainId",
+            "note", "createdAt", "updatedAt",
         )
         val KNOWN_EVENT_KEYS = setOf(
             "id", "title", "date", "startAt", "endAt", "zoneId", "status",
@@ -896,11 +1080,11 @@ class BackupJsonCodec @Inject constructor() {
         )
         val KNOWN_ACTIVITY_KEYS = setOf(
             "id", "name", "date", "durationMillis", "startAt", "endAt", "zoneId",
-            "category", "note", "timeBlockId", "taskId", "createdAt", "updatedAt",
+            "category", "note", "timeBlockId", "taskId", "lifeDomainId", "createdAt", "updatedAt",
         )
         val KNOWN_HABIT_KEYS = setOf(
             "id", "name", "description", "trackingType", "frequency", "unit",
-            "isArchived", "archivedAt", "createdAt", "updatedAt",
+            "lifeDomainId", "isArchived", "archivedAt", "createdAt", "updatedAt",
         )
         val KNOWN_HABIT_TARGET_KEYS = setOf(
             "id", "habitId", "targetValue", "frequency", "unit", "effectiveFrom", "createdAt",
@@ -910,7 +1094,7 @@ class BackupJsonCodec @Inject constructor() {
             "isCompleted", "note", "createdAt", "updatedAt",
         )
         val KNOWN_LIFE_DOMAIN_KEYS = setOf(
-            "id", "name", "description", "colorToken", "sortOrder",
+            "id", "name", "mission", "description", "colorToken", "sortOrder",
             "isArchived", "archivedAt", "createdAt", "updatedAt",
         )
         val KNOWN_PERSONAL_VALUE_KEYS = setOf(

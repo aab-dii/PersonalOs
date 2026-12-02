@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,12 +15,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -51,46 +58,60 @@ fun PersonalOSApp(
     homeContent: @Composable () -> Unit = { HomeRoute() },
     calendarContent: @Composable () -> Unit = { CalendarRoute() },
     growthContent: @Composable () -> Unit = { GrowthRoute() },
-    profileContent: @Composable () -> Unit = {
-        ProfileRoute(
-            themeMode = themeMode,
-            onSelectThemeMode = onSelectThemeMode,
-        )
-    },
+    profileContent: (@Composable () -> Unit)? = null,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    var showBottomBar by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(currentDestination?.route) {
+        showBottomBar = true
+    }
+
+    val resolvedProfileContent: @Composable () -> Unit = profileContent ?: {
+        ProfileRoute(
+            themeMode = themeMode,
+            onSelectThemeMode = onSelectThemeMode,
+            onShowBottomBar = { visible -> showBottomBar = visible },
+        )
+    }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = PersonalOSTheme.colors.background,
+        modifier = modifier
+            .fillMaxSize()
+            .background(PersonalOSTheme.colors.pageBackgroundBrush),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            PersonalOSBottomBar(
-                destinations = TopLevelDestination.entries,
-                isSelected = { destination ->
-                    currentDestination?.hierarchy?.any { it.route == destination.route } == true
-                },
-                onNavigate = { destination ->
-                    navController.navigate(destination.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+            if (showBottomBar) {
+                PersonalOSBottomBar(
+                    destinations = TopLevelDestination.entries,
+                    isSelected = { destination ->
+                        currentDestination?.hierarchy?.any { it.route == destination.route } == true
+                    },
+                    onNavigate = { destination ->
+                        navController.navigate(destination.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
-    ) { innerPadding ->
+    ) { _ ->
         PersonalOSNavHost(
             navController = navController,
             themeMode = themeMode,
             onSelectThemeMode = onSelectThemeMode,
-            modifier = Modifier.padding(innerPadding),
+            onShowBottomBar = { visible -> showBottomBar = visible },
+            modifier = Modifier.fillMaxSize(),
             homeContent = homeContent,
             calendarContent = calendarContent,
             growthContent = growthContent,
-            profileContent = profileContent,
+            profileContent = resolvedProfileContent,
         )
     }
 }
@@ -104,7 +125,6 @@ private fun PersonalOSBottomBar(
 ) {
     val colors = PersonalOSTheme.colors
     val spacing = PersonalOSTheme.spacing
-    val shapes = PersonalOSTheme.shapes
     val typography = PersonalOSTheme.typography
 
     Box(
@@ -118,30 +138,30 @@ private fun PersonalOSBottomBar(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = shapes.largeCard,
+            shape = RoundedCornerShape(32.dp),
             color = colors.surface,
             border = BorderStroke(1.dp, colors.border),
-            shadowElevation = 2.dp,
+            shadowElevation = 4.dp,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .selectableGroup()
                     .padding(horizontal = spacing.space8, vertical = spacing.space8),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.spacedBy(spacing.space4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 destinations.forEach { destination ->
                     val selected = isSelected(destination)
                     val label = stringResource(destination.labelRes)
-                    val itemColor = if (selected) colors.primary else colors.textSecondary
-                    val pillColor = if (selected) colors.elevatedSurface else Color.Transparent
+                    val pillColor = if (selected) colors.primaryButtonContainer else Color.Transparent
+                    val itemColor = if (selected) colors.primaryButtonContent else colors.textSecondary
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = PersonalOSTheme.dimensions.iconTouchTarget)
-                            .clip(shapes.smallCard)
+                            .clip(RoundedCornerShape(24.dp))
                             .background(pillColor)
                             .selectable(
                                 selected = selected,
@@ -160,8 +180,12 @@ private fun PersonalOSBottomBar(
                         )
                         Text(
                             text = label,
-                            style = typography.caption,
-                            color = if (selected) colors.textPrimary else colors.textSecondary,
+                            style = if (selected) {
+                                typography.caption.copy(fontWeight = FontWeight.SemiBold)
+                            } else {
+                                typography.caption
+                            },
+                            color = itemColor,
                             maxLines = 1,
                         )
                     }

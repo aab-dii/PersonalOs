@@ -8,6 +8,7 @@ import com.personalos.domain.model.HabitFrequency
 import com.personalos.domain.model.HabitLog
 import com.personalos.domain.model.HabitTargetHistory
 import com.personalos.domain.model.HabitTrackingType
+import com.personalos.domain.model.RecurrencePattern
 import com.personalos.domain.model.Task
 import com.personalos.domain.model.TaskPriority
 import com.personalos.domain.model.TaskStatus
@@ -27,10 +28,13 @@ import com.personalos.domain.model.growth.ReflectionEntry
 import com.personalos.domain.model.growth.ReflectionTemplateType
 import com.personalos.domain.model.growth.SkillCompetency
 import com.personalos.domain.model.growth.SkillProficiencyLevel
+import com.personalos.domain.model.growth.SuggestedLifeDomains
+import com.personalos.domain.model.template.StarterTemplates
 import com.personalos.domain.model.template.TemplateHabitDef
 import com.personalos.domain.model.template.TemplateLifeDomainDef
 import com.personalos.domain.model.template.TemplatePayload
 import com.personalos.domain.model.template.TemplateTaskDef
+import com.personalos.domain.model.template.TemplateTimeBlockDef
 import com.personalos.domain.model.template.TemplateValidationResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -198,7 +202,9 @@ class BackupAndTemplateValidationTest {
     fun backupAndTemplateWithP3GrowthEntities_roundTripAndValidateRefs() {
         val domain = LifeDomain(
             id = "dom-1",
-            name = "Wellbeing",
+            name = "Physical & Mental Wellbeing",
+            mission = "Sustain vitality over decades",
+            description = "Sleep, nutrition, movement, and mental balance",
             createdAt = 1_000L,
             updatedAt = 1_000L,
         )
@@ -247,14 +253,135 @@ class BackupAndTemplateValidationTest {
         )
         assertTrue(backupCodec.decodeAndValidate(brokenMilestoneJson) is BackupValidationResult.Invalid)
 
-        // Template LifeDomains round-trip
+        // Template LifeDomains round-trip with separate mission and description
         val tpl = TemplatePayload(
             templateName = "Starter Life Domains",
-            lifeDomains = listOf(TemplateLifeDomainDef(name = "Career & Professional")),
+            lifeDomains = listOf(
+                TemplateLifeDomainDef(
+                    name = "Career & Professional",
+                    mission = "Build calm high-impact software",
+                    description = "Work, roles, and creative projects",
+                ),
+            ),
         )
         val tplResult = templateCodec.decodeAndValidate(templateCodec.encode(tpl))
         assertTrue(tplResult is TemplateValidationResult.Valid)
-        assertEquals(1, (tplResult as TemplateValidationResult.Valid).payload.lifeDomains.size)
+        val decodedDomain = (tplResult as TemplateValidationResult.Valid).payload.lifeDomains.single()
+        assertEquals("Build calm high-impact software", decodedDomain.mission)
+        assertEquals("Work, roles, and creative projects", decodedDomain.description)
+
+        // Legacy v6 backup JSON without 'mission' remains compatible
+        val legacyV6BackupJson = """
+            {
+              "format": "personal_os_backup",
+              "formatVersion": 1,
+              "exportedAt": 10000,
+              "appSchemaVersion": 6,
+              "lifeDomains": [
+                {
+                  "id": "dom-legacy",
+                  "name": "Career & Professional",
+                  "description": "Work scope",
+                  "sortOrder": 0,
+                  "isArchived": false,
+                  "createdAt": 1000,
+                  "updatedAt": 1000
+                }
+              ]
+            }
+        """.trimIndent()
+        val legacyResult = backupCodec.decodeAndValidate(legacyV6BackupJson)
+        assertTrue(legacyResult is BackupValidationResult.Valid)
+        val legacyValid = legacyResult as BackupValidationResult.Valid
+        assertEquals(emptyList<String>(), legacyValid.warnings)
+        assertEquals(null, legacyValid.payload.lifeDomains.single().mission)
+        assertEquals("Work scope", legacyValid.payload.lifeDomains.single().description)
+    }
+
+    @Test
+    fun starterTemplatesAndTimeBlocksGoalsValidation_roundTripCleanlyAndRejectInvalidTimeRange() {
+        StarterTemplates.all.forEach { preset ->
+            val encoded = templateCodec.encode(preset)
+            val decoded = templateCodec.decodeAndValidate(encoded)
+            assertTrue("Expected ${preset.templateName} to validate", decoded is TemplateValidationResult.Valid)
+            val valid = decoded as TemplateValidationResult.Valid
+            assertEquals(preset.timeBlocks.size, valid.payload.timeBlocks.size)
+            assertEquals(preset.goals.size, valid.payload.goals.size)
+            assertTrue(
+                valid.payload.lifeDomains.all {
+                    it.name in SuggestedLifeDomains.NAMES &&
+                        it.mission == null &&
+                        it.description == null
+                },
+            )
+            assertEquals(emptyList<String>(), valid.warnings)
+        }
+
+        val invalidTimeBlockTemplate = templateCodec.encode(
+            TemplatePayload(
+                templateName = "Bad Block",
+                timeBlocks = listOf(
+                    TemplateTimeBlockDef(
+                        title = "Invalid Range",
+                        startTime = "14:00",
+                        endTime = "13:00",
+                    ),
+                ),
+            ),
+        )
+        assertTrue(templateCodec.decodeAndValidate(invalidTimeBlockTemplate) is TemplateValidationResult.Invalid)
+
+        val recurringTemplateJson = """
+            {
+              "format": "personal_os_template",
+              "formatVersion": 1,
+              "templateName": "Recurring Sprint",
+              "tasks": [
+                {
+                  "id": "t-1",
+                  "title": "Daily Triage",
+                  "priority": "MEDIUM",
+                  "recurrence": "WEEKDAYS"
+                }
+              ],
+              "timeBlocks": [
+                {
+                  "id": "tb-1",
+                  "title": "Deep Work",
+                  "startTime": "09:00",
+                  "endTime": "10:30",
+                  "dayOffset": 0,
+                  "recurrence": "WEEKDAYS",
+                  "repeatCount": 3,
+                  "daysOfWeek": ["MON", "WED", "FRI"],
+                  "taskId": "t-1"
+                }
+              ]
+            }
+        """.trimIndent()
+        val recValid = templateCodec.decodeAndValidate(recurringTemplateJson) as TemplateValidationResult.Valid
+        assertEquals(RecurrencePattern.WEEKDAYS, recValid.payload.tasks.single().recurrence)
+        assertEquals(RecurrencePattern.WEEKDAYS, recValid.payload.timeBlocks.single().recurrence)
+        assertEquals(3, recValid.payload.timeBlocks.single().repeatCount)
+        assertEquals(listOf("MON", "WED", "FRI"), recValid.payload.timeBlocks.single().daysOfWeek)
+        assertEquals(emptyList<String>(), recValid.warnings)
+
+        val invalidDaysJson = """
+            {
+              "format": "personal_os_template",
+              "formatVersion": 1,
+              "templateName": "Invalid Days",
+              "timeBlocks": [
+                {
+                  "title": "Focus",
+                  "startTime": "09:00",
+                  "endTime": "10:00",
+                  "daysOfWeek": ["FUNDAY"]
+                }
+              ]
+            }
+        """.trimIndent()
+        assertTrue(templateCodec.decodeAndValidate(invalidDaysJson) is TemplateValidationResult.Invalid)
     }
 
     private fun sampleBackupPayload(): BackupPayload = BackupPayload(
@@ -346,4 +473,153 @@ class BackupAndTemplateValidationTest {
             ),
         ),
     )
+
+    @Test
+    fun backupV8_decodesOnV9_andSanitizesUnknownLifeDomainRefsWithWarnings() {
+        val v8Json = """
+            {
+              "format": "personal_os_backup",
+              "formatVersion": 1,
+              "exportedAt": 10000,
+              "appSchemaVersion": 8,
+              "lifeDomains": [
+                {
+                  "id": "dom-valid",
+                  "name": "Physical & Mental Wellbeing",
+                  "mission": "Build strength",
+                  "sortOrder": 0,
+                  "isArchived": false,
+                  "createdAt": 1000,
+                  "updatedAt": 1000
+                }
+              ],
+              "tasks": [
+                {
+                  "id": "task-v8",
+                  "title": "Legacy Task",
+                  "status": "NOT_STARTED",
+                  "priority": "HIGH",
+                  "recurrencePattern": "NONE",
+                  "isArchived": false,
+                  "createdAt": 1000,
+                  "updatedAt": 1000
+                },
+                {
+                  "id": "task-bad-ref",
+                  "title": "Bad Ref Task",
+                  "status": "NOT_STARTED",
+                  "priority": "MEDIUM",
+                  "recurrencePattern": "NONE",
+                  "lifeDomainId": "dom-missing",
+                  "isArchived": false,
+                  "createdAt": 1000,
+                  "updatedAt": 1000
+                }
+              ],
+              "timeBlocks": [
+                {
+                  "id": "tb-bad-ref",
+                  "title": "Bad Ref Block",
+                  "date": "2026-11-22",
+                  "startAt": 1000,
+                  "endAt": 2000,
+                  "zoneId": "Asia/Makassar",
+                  "status": "PLANNED",
+                  "lifeDomainId": "dom-missing",
+                  "createdAt": 1000,
+                  "updatedAt": 1000
+                }
+              ],
+              "actualActivities": [
+                {
+                  "id": "act-valid-ref",
+                  "name": "Good Run",
+                  "date": "2026-11-22",
+                  "durationMillis": 1800000,
+                  "zoneId": "Asia/Makassar",
+                  "lifeDomainId": "dom-valid",
+                  "createdAt": 1000,
+                  "updatedAt": 1000
+                }
+              ],
+              "habits": [
+                {
+                  "id": "hab-bad-ref",
+                  "name": "Hydrate",
+                  "trackingType": "BINARY",
+                  "frequency": "DAILY",
+                  "lifeDomainId": "dom-missing",
+                  "isArchived": false,
+                  "createdAt": 1000,
+                  "updatedAt": 1000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val result = backupCodec.decodeAndValidate(v8Json)
+        assertTrue(result is BackupValidationResult.Valid)
+        val valid = result as BackupValidationResult.Valid
+        assertEquals(null, valid.payload.tasks.first { it.id == "task-v8" }.lifeDomainId)
+        assertEquals(null, valid.payload.tasks.first { it.id == "task-bad-ref" }.lifeDomainId)
+        assertEquals(null, valid.payload.timeBlocks.single().lifeDomainId)
+        assertEquals("dom-valid", valid.payload.actualActivities.single().lifeDomainId)
+        assertEquals(null, valid.payload.habits.single().lifeDomainId)
+        assertTrue(valid.warnings.any { it.contains("tasks[1]") && it.contains("dom-missing") })
+        assertTrue(valid.warnings.any { it.contains("timeBlocks[0]") && it.contains("dom-missing") })
+        assertTrue(valid.warnings.any { it.contains("habits[0]") && it.contains("dom-missing") })
+    }
+
+    @Test
+    fun backupV10_preservesTimeBlockSeriesExcludedDatesAndSanitizesBrokenRefs() {
+        val series = com.personalos.domain.model.TimeBlockSeries(
+            id = "ser-1",
+            title = "Upper Body Workout",
+            startTime = "07:00",
+            endTime = "08:00",
+            zoneId = "UTC",
+            recurrencePattern = RecurrencePattern.CUSTOM_DAYS,
+            recurrenceDays = "MON,WED,FRI",
+            anchorDate = "2026-11-16",
+            endDate = "2026-12-31",
+            isActive = true,
+            excludedDates = setOf("2026-11-25"),
+            taskId = "missing-task",
+            lifeDomainId = "missing-dom",
+            note = "Push-up 4x12",
+            createdAt = 1000L,
+            updatedAt = 2000L,
+        )
+        val block = com.personalos.domain.model.TimeBlock(
+            id = "tb-ser-1",
+            title = "Upper Body Workout",
+            date = "2026-11-17",
+            startAt = 1_000_000L,
+            endAt = 1_060_000L,
+            zoneId = "UTC",
+            seriesId = "ser-1",
+            seriesOccurrenceDate = "2026-11-16",
+            createdAt = 1000L,
+            updatedAt = 2000L,
+        )
+        val payload = BackupPayload(
+            exportedAt = 5000L,
+            appSchemaVersion = 10,
+            timeBlocks = listOf(block),
+            timeBlockSeries = listOf(series),
+        )
+        val raw = backupCodec.encode(payload)
+        val result = backupCodec.decodeAndValidate(raw)
+        assertTrue(result is BackupValidationResult.Valid)
+        val valid = result as BackupValidationResult.Valid
+        assertEquals(10, valid.payload.appSchemaVersion)
+        assertEquals("2026-11-16", valid.payload.timeBlocks.single().seriesOccurrenceDate)
+        val decodedSeries = valid.payload.timeBlockSeries.single()
+        assertEquals("MON,WED,FRI", decodedSeries.recurrenceDays)
+        assertEquals(setOf("2026-11-25"), decodedSeries.excludedDates)
+        assertEquals(null, decodedSeries.taskId)
+        assertEquals(null, decodedSeries.lifeDomainId)
+        assertTrue(valid.warnings.any { it.contains("timeBlockSeries[0]") && it.contains("missing-task") })
+        assertTrue(valid.warnings.any { it.contains("timeBlockSeries[0]") && it.contains("missing-dom") })
+    }
 }

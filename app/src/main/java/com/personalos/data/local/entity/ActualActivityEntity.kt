@@ -15,11 +15,18 @@ import androidx.room.PrimaryKey
             childColumns = ["time_block_id"],
             onDelete = ForeignKey.SET_NULL,
         ),
+        ForeignKey(
+            entity = LifeDomainEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["life_domain_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
     ],
     indices = [
         Index(value = ["date", "created_at"]),
         Index(value = ["time_block_id"], unique = true),
         Index(value = ["task_id"]),
+        Index(value = ["life_domain_id"]),
     ],
 )
 data class ActualActivityEntity(
@@ -46,6 +53,8 @@ data class ActualActivityEntity(
     val timeBlockId: String?,
     @ColumnInfo(name = "task_id")
     val taskId: String?,
+    @ColumnInfo(name = "life_domain_id")
+    val lifeDomainId: String? = null,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")

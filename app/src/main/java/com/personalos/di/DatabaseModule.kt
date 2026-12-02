@@ -11,6 +11,7 @@ import com.personalos.data.local.dao.HabitDao
 import com.personalos.data.local.dao.P3GrowthDao
 import com.personalos.data.local.dao.TaskDao
 import com.personalos.data.local.dao.TimeBlockDao
+import com.personalos.data.local.dao.TimeBlockSeriesDao
 import com.personalos.data.local.database.PersonalOSDatabase
 import com.personalos.data.local.database.PersonalOSMigrations
 import dagger.Module
@@ -39,6 +40,10 @@ object DatabaseModule {
                 PersonalOSMigrations.MIGRATION_3_4,
                 PersonalOSMigrations.MIGRATION_4_5,
                 PersonalOSMigrations.MIGRATION_5_6,
+                PersonalOSMigrations.MIGRATION_6_7,
+                PersonalOSMigrations.MIGRATION_7_8,
+                PersonalOSMigrations.MIGRATION_8_9,
+                PersonalOSMigrations.MIGRATION_9_10,
             )
             .addCallback(
                 object : RoomDatabase.Callback() {
@@ -58,6 +63,10 @@ object DatabaseModule {
     @Provides
     fun provideTimeBlockDao(database: PersonalOSDatabase): TimeBlockDao =
         database.timeBlockDao()
+
+    @Provides
+    fun provideTimeBlockSeriesDao(database: PersonalOSDatabase): TimeBlockSeriesDao =
+        database.timeBlockSeriesDao()
 
     @Provides
     fun provideEventDao(database: PersonalOSDatabase): EventDao =

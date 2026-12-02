@@ -16,6 +16,9 @@ data class TimeBlock(
     val status: TimeBlockStatus = TimeBlockStatus.PLANNED,
     val taskId: String? = null,
     val habitId: String? = null,
+    val lifeDomainId: String? = null,
+    val seriesId: String? = null,
+    val seriesOccurrenceDate: String? = null,
     val note: String? = null,
     val createdAt: Long,
     val updatedAt: Long,
@@ -41,6 +44,15 @@ data class TimeBlock(
         }
         require(habitId == null || habitId.isNotBlank()) {
             "TimeBlock habitId must not be blank when provided"
+        }
+        require(lifeDomainId == null || lifeDomainId.isNotBlank()) {
+            "TimeBlock lifeDomainId must not be blank when provided"
+        }
+        require(seriesId == null || seriesId.isNotBlank()) {
+            "TimeBlock seriesId must not be blank when provided"
+        }
+        if (seriesOccurrenceDate != null) {
+            DateTimeUtils.parseIsoDate(seriesOccurrenceDate)
         }
     }
 

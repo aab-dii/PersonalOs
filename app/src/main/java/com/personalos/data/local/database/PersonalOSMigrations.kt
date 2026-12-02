@@ -482,4 +482,111 @@ object PersonalOSMigrations {
             )
         }
     }
+
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `life_domains` ADD COLUMN `mission` TEXT")
+        }
+    }
+
+    val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `tasks` ADD COLUMN `recurrence_pattern` TEXT NOT NULL DEFAULT 'NONE'",
+            )
+        }
+    }
+
+    val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `tasks` ADD COLUMN `life_domain_id` TEXT REFERENCES `life_domains`(`id`) ON DELETE SET NULL",
+            )
+            db.execSQL(
+                "ALTER TABLE `tasks` ADD COLUMN `recurrence_days` TEXT",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_tasks_life_domain_id` ON `tasks` (`life_domain_id`)",
+            )
+
+            db.execSQL(
+                "ALTER TABLE `time_blocks` ADD COLUMN `life_domain_id` TEXT REFERENCES `life_domains`(`id`) ON DELETE SET NULL",
+            )
+            db.execSQL(
+                "ALTER TABLE `time_blocks` ADD COLUMN `series_id` TEXT",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_blocks_life_domain_id` ON `time_blocks` (`life_domain_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_blocks_series_id` ON `time_blocks` (`series_id`)",
+            )
+
+            db.execSQL(
+                "ALTER TABLE `actual_activities` ADD COLUMN `life_domain_id` TEXT REFERENCES `life_domains`(`id`) ON DELETE SET NULL",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_actual_activities_life_domain_id` ON `actual_activities` (`life_domain_id`)",
+            )
+
+            db.execSQL(
+                "ALTER TABLE `habits` ADD COLUMN `life_domain_id` TEXT REFERENCES `life_domains`(`id`) ON DELETE SET NULL",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_habits_life_domain_id` ON `habits` (`life_domain_id`)",
+            )
+        }
+    }
+
+    val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `time_block_series` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`title` TEXT NOT NULL, " +
+                    "`start_time` TEXT NOT NULL, " +
+                    "`end_time` TEXT NOT NULL, " +
+                    "`zone_id` TEXT NOT NULL, " +
+                    "`recurrence_pattern` TEXT NOT NULL, " +
+                    "`recurrence_days` TEXT, " +
+                    "`anchor_date` TEXT NOT NULL, " +
+                    "`end_date` TEXT, " +
+                    "`is_active` INTEGER NOT NULL DEFAULT 1, " +
+                    "`excluded_dates` TEXT, " +
+                    "`task_id` TEXT, " +
+                    "`life_domain_id` TEXT, " +
+                    "`note` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`task_id`) REFERENCES `tasks`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL, " +
+                    "FOREIGN KEY(`life_domain_id`) REFERENCES `life_domains`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL" +
+                    ")",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_block_series_is_active` ON `time_block_series` (`is_active`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_block_series_task_id` ON `time_block_series` (`task_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_time_block_series_life_domain_id` ON `time_block_series` (`life_domain_id`)",
+            )
+
+            db.execSQL(
+                "ALTER TABLE `time_blocks` ADD COLUMN `series_occurrence_date` TEXT",
+            )
+            db.execSQL(
+                "UPDATE `time_blocks` SET `series_occurrence_date` = `date` " +
+                    "WHERE `series_id` IS NOT NULL " +
+                    "AND `id` IN (" +
+                    "SELECT MIN(`id`) FROM `time_blocks` WHERE `series_id` IS NOT NULL GROUP BY `series_id`, `date`" +
+                    ")",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_time_blocks_series_id_series_occurrence_date` " +
+                    "ON `time_blocks` (`series_id`, `series_occurrence_date`)",
+            )
+        }
+    }
 }

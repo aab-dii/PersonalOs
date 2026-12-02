@@ -2,23 +2,37 @@
 .gradle/
 build/
 app/build/
+*.apk
+*.aab
+*.ap_
+*.hprof
+gradle/gradle-daemon-jvm.properties
 
-# Local configuration
+# Local configuration & secrets
 local.properties
+*.jks
+*.keystore
+*.p12
+keystore.properties
+.env
 
-# IDE files
+# IDE & OS files
 .idea/
+.vscode/
 *.iml
 .kotlin/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
 
 # Android native / captures
 captures/
 .externalNativeBuild/
 .cxx/
 
-# OS / misc
-.DS_Store
-Thumbs.db
-
-docs
+# AI / internal project context
+.agents/
+docs/
+design/
 AGENTS.md

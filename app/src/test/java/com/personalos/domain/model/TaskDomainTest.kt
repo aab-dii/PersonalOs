@@ -51,4 +51,39 @@ class TaskDomainTest {
         assertFalse(unarchived.isArchived)
         assertNull(unarchived.archivedAt)
     }
+
+    @Test
+    fun recurrencePattern_expandsTimeBlockDatesAndComputesNextTaskInstance() {
+        val dailyDates = RecurrencePattern.DAILY.expandTimeBlockDates("2026-11-19", occurrences = 3)
+        assertEquals(listOf("2026-11-19", "2026-11-20", "2026-11-21"), dailyDates)
+
+        // 2026-11-20 is Friday -> Weekdays expands Fri, Mon, Tue
+        val weekdayDates = RecurrencePattern.WEEKDAYS.expandTimeBlockDates("2026-11-20", occurrences = 3)
+        assertEquals(listOf("2026-11-20", "2026-11-23", "2026-11-24"), weekdayDates)
+
+        val monWedDates = RecurrencePattern.expandDaysOfWeek(
+            baseIsoDate = "2026-11-19", // Thursday
+            daysOfWeek = listOf("MON", "WED"),
+            repeatCount = 2,
+        )
+        assertEquals(listOf("2026-11-23", "2026-11-25"), monWedDates)
+
+        val recurringTask = Task(
+            id = "t-rec",
+            title = "Weekly Planning",
+            priority = TaskPriority.HIGH,
+            deadlineDate = "2026-11-20",
+            recurrencePattern = RecurrencePattern.WEEKDAYS,
+            createdAt = 1_000L,
+            updatedAt = 1_000L,
+        )
+        val next = recurringTask.nextRecurringInstance(
+            newId = "t-rec-2",
+            fallbackBaseIsoDate = "2026-11-20",
+            nowMillis = 2_000L,
+        )
+        assertEquals("2026-11-23", next?.deadlineDate)
+        assertEquals(TaskStatus.NOT_STARTED, next?.status)
+        assertEquals(RecurrencePattern.WEEKDAYS, next?.recurrencePattern)
+    }
 }

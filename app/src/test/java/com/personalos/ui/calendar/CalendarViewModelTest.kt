@@ -4,6 +4,7 @@ import com.personalos.domain.model.TimeBlockStatus
 import com.personalos.domain.usecase.CompleteTimeBlockUseCase
 import com.personalos.testing.FakeActualActivityRepository
 import com.personalos.testing.FakeEventRepository
+import com.personalos.testing.FakeP3GrowthRepository
 import com.personalos.testing.FakeTaskRepository
 import com.personalos.testing.FakeTimeBlockRepository
 import com.personalos.testing.FakeTimeProvider
@@ -44,6 +45,7 @@ class CalendarViewModelTest {
             eventRepository = eventRepo,
             actualActivityRepository = activityRepo,
             taskRepository = taskRepo,
+            p3GrowthRepository = FakeP3GrowthRepository(),
             completeTimeBlockUseCase = CompleteTimeBlockUseCase(timeBlockRepo),
             timeProvider = timeProvider,
         )
@@ -82,6 +84,52 @@ class CalendarViewModelTest {
         assertNotNull(viewModel.uiState.value.errorMessage)
         viewModel.clearMessages()
         assertNull(viewModel.uiState.value.errorMessage)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun calendarDetailAndFilters_updateEditDeleteAndWeeklyMinutesCleanly() = runTest {
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Daily filter switching
+        viewModel.setDailyFilter(CalendarDailyFilter.TIME_BLOCKS)
+        assertEquals(CalendarDailyFilter.TIME_BLOCKS, viewModel.uiState.value.dailyFilter)
+
+        // Create, edit, and delete TimeBlock
+        viewModel.createTimeBlock(
+            title = "Draft Block",
+            startAt = 10_000L,
+            endAt = 1_810_000L,
+        )
+        val block = viewModel.uiState.value.timeBlocks.first()
+        viewModel.updateTimeBlock(block.copy(title = "Updated Focus Block"))
+        assertEquals("Updated Focus Block", viewModel.uiState.value.timeBlocks.first().title)
+
+        // Create and edit Event
+        viewModel.createEvent(
+            title = "Team Sync",
+            startAt = 2_000_000L,
+            endAt = 5_600_000L,
+            location = "Desk",
+        )
+        val ev = viewModel.uiState.value.events.first()
+        viewModel.updateEvent(ev.copy(title = "Architecture Sync", location = "Room B"))
+        assertEquals("Architecture Sync", viewModel.uiState.value.events.first().title)
+        assertEquals("Room B", viewModel.uiState.value.events.first().location)
+
+        // Spontaneous activity + edit + weekly minutes summary
+        viewModel.recordSpontaneousActivity("Reading", durationMinutes = 25L)
+        val activity = viewModel.uiState.value.actualActivities.first()
+        viewModel.updateActualActivity(activity.copy(name = "Deep Reading", durationMillis = 35L * 60_000L))
+        assertEquals("Deep Reading", viewModel.uiState.value.actualActivities.first().name)
+        assertEquals(35L, viewModel.uiState.value.weekActualMinutesByDate["2026-11-17"])
+
+        // Delete planned TimeBlock
+        viewModel.deleteTimeBlock(block.id)
+        assertEquals(0, viewModel.uiState.value.timeBlocks.size)
 
         collector.cancel()
     }

@@ -33,5 +33,6 @@ interface TaskRepository {
     suspend fun scheduleTimeBlockForTask(
         taskId: String,
         timeBlock: TimeBlock,
+        inheritLifeDomainIfUnspecified: Boolean = true,
     ): TimeBlock
 }

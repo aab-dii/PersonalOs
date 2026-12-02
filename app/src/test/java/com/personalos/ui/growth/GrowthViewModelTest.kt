@@ -47,6 +47,8 @@ class GrowthViewModelTest {
             habitRepository = habitRepo,
             taskRepository = taskRepo,
             p3GrowthRepository = p3Repo,
+            timeBlockRepository = timeBlockRepo,
+            actualActivityRepository = activityRepo,
             timeProvider = FakeTimeProvider(),
         )
     }
@@ -127,6 +129,63 @@ class GrowthViewModelTest {
         val skillId = viewModel.uiState.value.skills.first().id
         viewModel.updateSkillLevel(skillId, SkillProficiencyLevel.PROFICIENT)
         assertEquals(SkillProficiencyLevel.PROFICIENT, viewModel.uiState.value.skills.first().level)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun searchFiltersAndDetailEdits_updateAllEntitiesCleanly() = runTest {
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Habit target history + recent logs exposed on HabitItemUi
+        viewModel.createHabit(
+            name = "Reading",
+            trackingType = HabitTrackingType.DURATION,
+            frequency = HabitFrequency.DAILY,
+            targetValue = 30.0,
+            unit = "min",
+        )
+        val habitId = viewModel.uiState.value.habits.first().habit.id
+        viewModel.recordHabitProgress(habitId, 30.0)
+        assertEquals(1, viewModel.uiState.value.habits.first().targetHistory.size)
+        assertEquals(1, viewModel.uiState.value.habits.first().recentLogs.size)
+
+        // Task search/filter & full Task edit
+        viewModel.createTask(title = "Ship UI", priority = TaskPriority.HIGH)
+        val task = viewModel.uiState.value.tasks.first().task
+        viewModel.updateTask(task.copy(title = "Ship Fresh UI", description = "100% FigCraft parity"))
+        assertEquals("Ship Fresh UI", viewModel.uiState.value.tasks.first().task.title)
+
+        viewModel.setSearchQuery("Fresh")
+        viewModel.setTaskFilter(TaskListFilter.HIGH_PRIORITY)
+        assertEquals("Fresh", viewModel.uiState.value.searchQuery)
+        assertEquals(TaskListFilter.HIGH_PRIORITY, viewModel.uiState.value.taskFilter)
+        viewModel.clearSearchAndFilters()
+        assertEquals("", viewModel.uiState.value.searchQuery)
+        assertEquals(TaskListFilter.ALL, viewModel.uiState.value.taskFilter)
+
+        // Goal edit, Journal edit, Learning edit, Skill edit
+        viewModel.createGoal(title = "Initial Goal")
+        val goal = viewModel.uiState.value.goals.first().goal
+        viewModel.updateGoal(goal.copy(title = "Updated Goal"))
+        assertEquals("Updated Goal", viewModel.uiState.value.goals.first().goal.title)
+
+        viewModel.createJournalEntry(title = "Draft", content = "Notes")
+        val journal = viewModel.uiState.value.journalEntries.first()
+        viewModel.updateJournalEntry(journal.copy(title = "Edited Title", content = "Refined notes"))
+        assertEquals("Edited Title", viewModel.uiState.value.journalEntries.first().title)
+
+        viewModel.createLearningItem(topic = "Compose")
+        val learning = viewModel.uiState.value.learningItems.first()
+        viewModel.updateLearningItem(learning.copy(topic = "Compose Semantics", progressPercent = 80))
+        assertEquals(80, viewModel.uiState.value.learningItems.first().progressPercent)
+
+        viewModel.createSkill(name = "Design")
+        val skill = viewModel.uiState.value.skills.first()
+        viewModel.updateSkill(skill.copy(name = "Visual Design", level = SkillProficiencyLevel.ADVANCED))
+        assertEquals(SkillProficiencyLevel.ADVANCED, viewModel.uiState.value.skills.first().level)
 
         collector.cancel()
     }

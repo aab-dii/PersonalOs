@@ -10,6 +10,7 @@ import com.personalos.data.local.dao.HabitDao
 import com.personalos.data.local.dao.P3GrowthDao
 import com.personalos.data.local.dao.TaskDao
 import com.personalos.data.local.dao.TimeBlockDao
+import com.personalos.data.local.dao.TimeBlockSeriesDao
 import com.personalos.data.local.database.PersonalOSDatabase
 import com.personalos.data.local.entity.AppMetadataEntity
 import com.personalos.data.local.mapper.toDomain
@@ -26,6 +27,7 @@ class BackupRestoreRepositoryImpl @Inject constructor(
     private val appMetadataDao: AppMetadataDao,
     private val taskDao: TaskDao,
     private val timeBlockDao: TimeBlockDao,
+    private val timeBlockSeriesDao: TimeBlockSeriesDao,
     private val eventDao: EventDao,
     private val actualActivityDao: ActualActivityDao,
     private val habitDao: HabitDao,
@@ -41,6 +43,7 @@ class BackupRestoreRepositoryImpl @Inject constructor(
             exportedAt = timeProvider.nowMillis(),
             tasks = taskDao.getAll().map { it.toDomain() },
             timeBlocks = timeBlockDao.getAll().map { it.toDomain() },
+            timeBlockSeries = timeBlockSeriesDao.getAll().map { it.toDomain() },
             events = eventDao.getAll().map { it.toDomain() },
             actualActivities = actualActivityDao.getAll().map { it.toDomain() },
             habits = habitDao.getAllHabits().map { it.toDomain() },
@@ -101,6 +104,7 @@ class BackupRestoreRepositoryImpl @Inject constructor(
             habitDao.deleteAllHabits()
             actualActivityDao.deleteAll()
             timeBlockDao.deleteAll()
+            timeBlockSeriesDao.deleteAll()
             taskDao.deleteAll()
             eventDao.deleteAll()
 
@@ -126,6 +130,7 @@ class BackupRestoreRepositoryImpl @Inject constructor(
             payload.learningItems.forEach { p3GrowthDao.upsertLearningItem(it.toEntity()) }
             payload.skillCompetencies.forEach { p3GrowthDao.upsertSkillCompetency(it.toEntity()) }
             payload.tasks.forEach { taskDao.upsert(it.toEntity()) }
+            payload.timeBlockSeries.forEach { timeBlockSeriesDao.upsert(it.toEntity()) }
             payload.timeBlocks.forEach { timeBlockDao.upsert(it.toEntity()) }
             payload.actualActivities.forEach { actualActivityDao.upsert(it.toEntity()) }
             payload.events.forEach { eventDao.upsert(it.toEntity()) }
@@ -137,6 +142,7 @@ class BackupRestoreRepositoryImpl @Inject constructor(
         val counts = mapOf(
             "tasks" to payload.tasks.size,
             "timeBlocks" to payload.timeBlocks.size,
+            "timeBlockSeries" to payload.timeBlockSeries.size,
             "events" to payload.events.size,
             "actualActivities" to payload.actualActivities.size,
             "habits" to payload.habits.size,

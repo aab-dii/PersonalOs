@@ -11,6 +11,7 @@ data class Habit(
     val trackingType: HabitTrackingType,
     val frequency: HabitFrequency,
     val unit: String? = null,
+    val lifeDomainId: String? = null,
     val isArchived: Boolean = false,
     val archivedAt: Long? = null,
     val createdAt: Long,

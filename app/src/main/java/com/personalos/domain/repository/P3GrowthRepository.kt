@@ -26,6 +26,7 @@ interface P3GrowthRepository {
 
     // Customizable Life Domains
     fun observeActiveLifeDomains(): Flow<List<LifeDomain>>
+    fun observeAllLifeDomains(): Flow<List<LifeDomain>>
     suspend fun upsertLifeDomain(domain: LifeDomain)
     suspend fun seedSuggestedLifeDomains(nowMillis: Long): Int
     suspend fun archiveLifeDomain(id: String, nowMillis: Long)

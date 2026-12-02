@@ -15,12 +15,21 @@ import androidx.room.PrimaryKey
             childColumns = ["task_id"],
             onDelete = ForeignKey.SET_NULL,
         ),
+        ForeignKey(
+            entity = LifeDomainEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["life_domain_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
     ],
     indices = [
         Index(value = ["date", "start_at"]),
         Index(value = ["status"]),
         Index(value = ["task_id"]),
         Index(value = ["habit_id"]),
+        Index(value = ["life_domain_id"]),
+        Index(value = ["series_id"]),
+        Index(value = ["series_id", "series_occurrence_date"], unique = true),
     ],
 )
 data class TimeBlockEntity(
@@ -43,6 +52,12 @@ data class TimeBlockEntity(
     val taskId: String?,
     @ColumnInfo(name = "habit_id")
     val habitId: String?,
+    @ColumnInfo(name = "life_domain_id")
+    val lifeDomainId: String? = null,
+    @ColumnInfo(name = "series_id")
+    val seriesId: String? = null,
+    @ColumnInfo(name = "series_occurrence_date")
+    val seriesOccurrenceDate: String? = null,
     @ColumnInfo(name = "note")
     val note: String?,
     @ColumnInfo(name = "created_at")

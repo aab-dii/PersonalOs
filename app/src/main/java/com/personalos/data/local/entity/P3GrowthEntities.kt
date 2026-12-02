@@ -20,6 +20,8 @@ data class LifeDomainEntity(
     val id: String,
     @ColumnInfo(name = "name")
     val name: String,
+    @ColumnInfo(name = "mission")
+    val mission: String? = null,
     @ColumnInfo(name = "description")
     val description: String?,
     @ColumnInfo(name = "color_token")

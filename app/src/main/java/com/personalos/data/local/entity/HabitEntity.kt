@@ -2,13 +2,23 @@ package com.personalos.data.local.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "habits",
+    foreignKeys = [
+        ForeignKey(
+            entity = LifeDomainEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["life_domain_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
     indices = [
         Index(value = ["is_archived"]),
+        Index(value = ["life_domain_id"]),
     ],
 )
 data class HabitEntity(
@@ -25,6 +35,8 @@ data class HabitEntity(
     val frequency: String,
     @ColumnInfo(name = "unit")
     val unit: String?,
+    @ColumnInfo(name = "life_domain_id")
+    val lifeDomainId: String? = null,
     @ColumnInfo(name = "is_archived")
     val isArchived: Boolean,
     @ColumnInfo(name = "archived_at")

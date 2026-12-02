@@ -29,6 +29,21 @@ class P3GrowthDomainTest {
         assertEquals("Career & Professional", domains.first().name)
         assertEquals("Contribution & Legacy", domains.last().name)
         assertEquals(7, domains.last().sortOrder)
+        assertTrue(domains.all { it.mission == null && it.description == null })
+    }
+
+    @Test
+    fun lifeDomain_storesSeparateMissionAndDescription() {
+        val domain = LifeDomain(
+            id = "dom-career",
+            name = "Career & Professional",
+            mission = "Build purposeful engineering systems",
+            description = "Software craft, collaboration, and career growth",
+            createdAt = 1_000L,
+            updatedAt = 1_000L,
+        )
+        assertEquals("Build purposeful engineering systems", domain.mission)
+        assertEquals("Software craft, collaboration, and career growth", domain.description)
     }
 
     @Test

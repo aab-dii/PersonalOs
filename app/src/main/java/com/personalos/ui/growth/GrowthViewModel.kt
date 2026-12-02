@@ -10,11 +10,14 @@ import com.personalos.domain.model.HabitFrequency
 import com.personalos.domain.model.HabitLog
 import com.personalos.domain.model.HabitTargetHistory
 import com.personalos.domain.model.HabitTrackingType
+import com.personalos.domain.model.MissionEvaluationSummary
+import com.personalos.domain.model.RecurrencePattern
 import com.personalos.domain.model.Task
 import com.personalos.domain.model.TaskPriority
 import com.personalos.domain.model.TaskStatus
 import com.personalos.domain.model.TaskWithTimeBlocks
 import com.personalos.domain.model.TimeBlock
+import com.personalos.domain.model.TimeBlockSeriesHelper
 import com.personalos.domain.model.TimeBlockStatus
 import com.personalos.domain.model.growth.Goal
 import com.personalos.domain.model.growth.GoalStatus
@@ -28,10 +31,14 @@ import com.personalos.domain.model.growth.ReflectionEntry
 import com.personalos.domain.model.growth.ReflectionTemplateType
 import com.personalos.domain.model.growth.SkillCompetency
 import com.personalos.domain.model.growth.SkillProficiencyLevel
+import com.personalos.domain.repository.ActualActivityRepository
 import com.personalos.domain.repository.HabitRepository
 import com.personalos.domain.repository.P3GrowthRepository
 import com.personalos.domain.repository.TaskRepository
+import com.personalos.domain.repository.TimeBlockRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.DayOfWeek
+import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,14 +59,35 @@ enum class GrowthSection {
     SKILLS,
 }
 
+enum class TaskListFilter {
+    ALL,
+    IN_PROGRESS,
+    TO_DO,
+    HIGH_PRIORITY,
+}
+
+enum class EvaluationRangePreset(val label: String) {
+    THIS_WEEK("This Week"),
+    THIS_MONTH("This Month"),
+    CUSTOM("Custom"),
+}
+
 data class HabitItemUi(
     val habit: Habit,
     val effectiveTarget: HabitTargetHistory?,
     val todayLog: HabitLog?,
+    val targetHistory: List<HabitTargetHistory> = emptyList(),
+    val recentLogs: List<HabitLog> = emptyList(),
+)
+
+private data class HabitDetailsTriple(
+    val habit: Habit,
+    val history: List<HabitTargetHistory>,
+    val logs: List<HabitLog>,
 )
 
 private data class P1GrowthData(
-    val habits: List<Pair<Habit, List<HabitTargetHistory>>>,
+    val habits: List<HabitDetailsTriple>,
     val logs: List<HabitLog>,
     val tasks: List<TaskWithTimeBlocks>,
 )
@@ -73,10 +101,21 @@ private data class P3GrowthData(
     val skills: List<SkillCompetency>,
 )
 
+private data class GrowthControls(
+    val section: GrowthSection,
+    val date: String,
+    val searchQuery: String,
+    val taskFilter: TaskListFilter,
+    val error: String?,
+    val status: String?,
+)
+
 data class GrowthUiState(
     val isLoading: Boolean = true,
     val selectedSection: GrowthSection = GrowthSection.HABITS,
     val selectedDate: String = "",
+    val searchQuery: String = "",
+    val taskFilter: TaskListFilter = TaskListFilter.ALL,
     val habits: List<HabitItemUi> = emptyList(),
     val tasks: List<TaskWithTimeBlocks> = emptyList(),
     val lifeDomains: List<LifeDomain> = emptyList(),
@@ -85,6 +124,8 @@ data class GrowthUiState(
     val reflections: List<ReflectionEntry> = emptyList(),
     val learningItems: List<LearningItem> = emptyList(),
     val skills: List<SkillCompetency> = emptyList(),
+    val evaluationRangePreset: EvaluationRangePreset = EvaluationRangePreset.THIS_WEEK,
+    val missionEvaluation: MissionEvaluationSummary? = null,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 )
@@ -95,21 +136,44 @@ class GrowthViewModel @Inject constructor(
     private val habitRepository: HabitRepository,
     private val taskRepository: TaskRepository,
     private val p3GrowthRepository: P3GrowthRepository,
+    private val timeBlockRepository: TimeBlockRepository,
+    private val actualActivityRepository: ActualActivityRepository,
     private val timeProvider: TimeProvider,
 ) : ViewModel() {
 
     private val sectionFlow = MutableStateFlow(GrowthSection.HABITS)
     private val selectedDateFlow = MutableStateFlow(timeProvider.todayIsoDate())
+    private val searchQueryFlow = MutableStateFlow("")
+    private val taskFilterFlow = MutableStateFlow(TaskListFilter.ALL)
+    private val evaluationPresetFlow = MutableStateFlow(EvaluationRangePreset.THIS_WEEK)
+    private val evaluationCustomRangeFlow = MutableStateFlow(
+        run {
+            val today = DateTimeUtils.parseIsoDate(timeProvider.todayIsoDate())
+            DateTimeUtils.toIsoDate(today.withDayOfMonth(1)) to DateTimeUtils.toIsoDate(today)
+        },
+    )
     private val errorFlow = MutableStateFlow<String?>(null)
     private val statusFlow = MutableStateFlow<String?>(null)
 
-    private val habitsWithTargetsFlow = habitRepository.observeActiveHabits().flatMapLatest { habits ->
-        if (habits.isEmpty()) {
-            MutableStateFlow(emptyList())
-        } else {
-            val targetFlows = habits.map { habit -> habitRepository.observeTargetHistory(habit.id) }
-            combine(targetFlows) { historiesArray ->
-                habits.mapIndexed { index, habit -> habit to historiesArray[index] }
+    private val habitsWithDetailsFlow = selectedDateFlow.flatMapLatest { date ->
+        val startDate = DateTimeUtils.toIsoDate(DateTimeUtils.parseIsoDate(date).minusDays(14L))
+        habitRepository.observeActiveHabits().flatMapLatest { habits ->
+            if (habits.isEmpty()) {
+                MutableStateFlow(emptyList())
+            } else {
+                val itemFlows = habits.map { habit ->
+                    combine(
+                        habitRepository.observeTargetHistory(habit.id),
+                        habitRepository.observeLogsForHabitInRange(habit.id, startDate, date),
+                    ) { history, recentLogs ->
+                        HabitDetailsTriple(
+                            habit = habit,
+                            history = history.sortedByDescending { it.effectiveFrom },
+                            logs = recentLogs.sortedByDescending { it.date },
+                        )
+                    }
+                }
+                combine(itemFlows) { array -> array.toList() }
             }
         }
     }
@@ -119,7 +183,7 @@ class GrowthViewModel @Inject constructor(
     }
 
     private val p1DataFlow = combine(
-        habitsWithTargetsFlow,
+        habitsWithDetailsFlow,
         logsFlow,
         taskRepository.observeActiveTasksWithTimeBlocks(),
     ) { habits, logs, tasks ->
@@ -150,28 +214,91 @@ class GrowthViewModel @Inject constructor(
         )
     }
 
-    private val messagesFlow = combine(errorFlow, statusFlow) { err, status -> err to status }
-
-    val uiState: StateFlow<GrowthUiState> = combine(
+    private val controlsCoreFlow = combine(
         sectionFlow,
         selectedDateFlow,
+        searchQueryFlow,
+        taskFilterFlow,
+    ) { section, date, query, filter ->
+        GrowthControls(
+            section = section,
+            date = date,
+            searchQuery = query,
+            taskFilter = filter,
+            error = null,
+            status = null,
+        )
+    }
+
+    private val controlsFlow = combine(
+        controlsCoreFlow,
+        errorFlow,
+        statusFlow,
+    ) { core, err, status ->
+        core.copy(error = err, status = status)
+    }
+
+    private val evaluationRangeFlow = combine(
+        selectedDateFlow,
+        evaluationPresetFlow,
+        evaluationCustomRangeFlow,
+    ) { date, preset, customRange ->
+        val anchor = DateTimeUtils.parseIsoDate(date)
+        val (start, end) = when (preset) {
+            EvaluationRangePreset.THIS_WEEK -> {
+                val weekStart = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                DateTimeUtils.toIsoDate(weekStart) to DateTimeUtils.toIsoDate(weekStart.plusDays(6))
+            }
+            EvaluationRangePreset.THIS_MONTH -> {
+                DateTimeUtils.toIsoDate(anchor.withDayOfMonth(1)) to
+                    DateTimeUtils.toIsoDate(anchor.withDayOfMonth(anchor.lengthOfMonth()))
+            }
+            EvaluationRangePreset.CUSTOM -> {
+                if (customRange.first <= customRange.second) customRange else customRange.second to customRange.first
+            }
+        }
+        Triple(preset, start, end)
+    }
+
+    private val missionEvaluationFlow = evaluationRangeFlow.flatMapLatest { (preset, start, end) ->
+        combine(
+            p3GrowthRepository.observeAllLifeDomains(),
+            timeBlockRepository.observeByDateRange(start, end),
+            actualActivityRepository.observeByDateRange(start, end),
+        ) { allDomains, blocks, activities ->
+            preset to MissionEvaluationSummary.create(
+                startDate = start,
+                endDate = end,
+                domains = allDomains,
+                timeBlocks = blocks,
+                actualActivities = activities,
+            )
+        }
+    }
+
+    val uiState: StateFlow<GrowthUiState> = combine(
+        controlsFlow,
         p1DataFlow,
         p3DataFlow,
-        messagesFlow,
-    ) { section, date, p1, p3, messages ->
+        missionEvaluationFlow,
+    ) { controls, p1, p3, evaluationPair ->
         val logsByHabit = p1.logs.associateBy { it.habitId }
-        val habitItems = p1.habits.map { (habit, history) ->
+        val habitItems = p1.habits.map { details ->
             HabitItemUi(
-                habit = habit,
-                effectiveTarget = HabitTargetHistory.resolveEffectiveTarget(history, date),
-                todayLog = logsByHabit[habit.id],
+                habit = details.habit,
+                effectiveTarget = HabitTargetHistory.resolveEffectiveTarget(details.history, controls.date),
+                todayLog = logsByHabit[details.habit.id],
+                targetHistory = details.history,
+                recentLogs = details.logs,
             )
         }
 
         GrowthUiState(
             isLoading = false,
-            selectedSection = section,
-            selectedDate = date,
+            selectedSection = controls.section,
+            selectedDate = controls.date,
+            searchQuery = controls.searchQuery,
+            taskFilter = controls.taskFilter,
             habits = habitItems,
             tasks = p1.tasks,
             lifeDomains = p3.lifeDomains,
@@ -180,8 +307,10 @@ class GrowthViewModel @Inject constructor(
             reflections = p3.reflections,
             learningItems = p3.learningItems,
             skills = p3.skills,
-            errorMessage = messages.first,
-            statusMessage = messages.second,
+            evaluationRangePreset = evaluationPair.first,
+            missionEvaluation = evaluationPair.second,
+            errorMessage = controls.error,
+            statusMessage = controls.status,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -196,8 +325,37 @@ class GrowthViewModel @Inject constructor(
         sectionFlow.value = section
     }
 
+    fun setEvaluationPreset(preset: EvaluationRangePreset) {
+        evaluationPresetFlow.value = preset
+    }
+
+    fun setEvaluationCustomRange(startDate: String, endDate: String) {
+        runCatching {
+            DateTimeUtils.parseIsoDate(startDate.trim())
+            DateTimeUtils.parseIsoDate(endDate.trim())
+            evaluationCustomRangeFlow.value = startDate.trim() to endDate.trim()
+            evaluationPresetFlow.value = EvaluationRangePreset.CUSTOM
+            errorFlow.value = null
+        }.onFailure { err ->
+            errorFlow.value = err.message ?: "Use ISO date format YYYY-MM-DD"
+        }
+    }
+
     fun selectDate(isoDate: String) {
         selectedDateFlow.value = isoDate
+    }
+
+    fun setSearchQuery(query: String) {
+        searchQueryFlow.value = query
+    }
+
+    fun setTaskFilter(filter: TaskListFilter) {
+        taskFilterFlow.value = filter
+    }
+
+    fun clearSearchAndFilters() {
+        searchQueryFlow.value = ""
+        taskFilterFlow.value = TaskListFilter.ALL
     }
 
     fun createHabit(
@@ -207,6 +365,7 @@ class GrowthViewModel @Inject constructor(
         targetValue: Double,
         unit: String? = null,
         description: String? = null,
+        lifeDomainId: String? = null,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -221,6 +380,7 @@ class GrowthViewModel @Inject constructor(
                     trackingType = trackingType,
                     frequency = frequency,
                     unit = normalizedUnit,
+                    lifeDomainId = lifeDomainId,
                     createdAt = now,
                     updatedAt = now,
                 )
@@ -307,6 +467,9 @@ class GrowthViewModel @Inject constructor(
         priority: TaskPriority,
         deadlineDate: String? = null,
         description: String? = null,
+        recurrencePattern: RecurrencePattern = RecurrencePattern.NONE,
+        recurrenceDays: String? = null,
+        lifeDomainId: String? = null,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -322,6 +485,9 @@ class GrowthViewModel @Inject constructor(
                     status = TaskStatus.NOT_STARTED,
                     priority = priority,
                     deadlineDate = normalizedDeadline,
+                    recurrencePattern = recurrencePattern,
+                    recurrenceDays = RecurrencePattern.normalizeRecurrenceDays(recurrenceDays),
+                    lifeDomainId = lifeDomainId,
                     createdAt = now,
                     updatedAt = now,
                 )
@@ -331,6 +497,19 @@ class GrowthViewModel @Inject constructor(
                 errorFlow.value = null
             }.onFailure { err ->
                 errorFlow.value = err.message ?: "Unable to create Task"
+            }
+        }
+    }
+
+    fun updateTask(task: Task) {
+        viewModelScope.launch {
+            runCatching {
+                taskRepository.upsert(task.copy(updatedAt = timeProvider.nowMillis()))
+            }.onSuccess {
+                statusFlow.value = "Task updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Task"
             }
         }
     }
@@ -351,12 +530,78 @@ class GrowthViewModel @Inject constructor(
         }
     }
 
+    fun scheduleTimeBlockSeriesForTask(
+        taskId: String,
+        blockTitle: String,
+        baseDate: String,
+        startHm: String,
+        endHm: String,
+        note: String? = null,
+        recurrence: RecurrencePattern = RecurrencePattern.NONE,
+        recurrenceDays: String? = null,
+        lifeDomainId: String? = null,
+        inheritLifeDomainIfUnspecified: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val now = timeProvider.nowMillis()
+                val task = taskRepository.getById(taskId)
+                    ?: throw NoSuchElementException("Task not found: $taskId")
+                check(!task.isArchived) { "Cannot schedule TimeBlock for an archived Task" }
+                check(task.status != TaskStatus.CANCELLED) {
+                    "Cannot schedule TimeBlock for a cancelled Task"
+                }
+                val resolvedDomainId = if (lifeDomainId == null && inheritLifeDomainIfUnspecified) {
+                    task.lifeDomainId
+                } else {
+                    lifeDomainId
+                }
+                val (series, blocks) = TimeBlockSeriesHelper.buildSeriesAndInitialBlocks(
+                    title = blockTitle,
+                    baseDate = baseDate,
+                    startHm = startHm,
+                    endHm = endHm,
+                    zoneId = timeProvider.currentZoneId(),
+                    taskId = taskId,
+                    lifeDomainId = resolvedDomainId,
+                    note = note,
+                    recurrence = recurrence,
+                    recurrenceDays = recurrenceDays,
+                    nowMillis = now,
+                )
+                if (series != null) {
+                    timeBlockRepository.createRecurringSeries(series, blocks)
+                } else {
+                    blocks.forEach { block ->
+                        taskRepository.scheduleTimeBlockForTask(
+                            taskId = taskId,
+                            timeBlock = block,
+                            inheritLifeDomainIfUnspecified = inheritLifeDomainIfUnspecified,
+                        )
+                    }
+                }
+            }.onSuccess {
+                statusFlow.value = if (recurrence != RecurrencePattern.NONE) {
+                    "Recurring TimeBlock series scheduled for Task"
+                } else {
+                    "TimeBlock scheduled for Task"
+                }
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to schedule TimeBlock"
+            }
+        }
+    }
+
     fun scheduleTimeBlockForTask(
         taskId: String,
         blockTitle: String,
         date: String,
         startAt: Long,
         endAt: Long,
+        note: String? = null,
+        lifeDomainId: String? = null,
+        inheritLifeDomainIfUnspecified: Boolean = true,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -370,10 +615,16 @@ class GrowthViewModel @Inject constructor(
                     zoneId = timeProvider.currentZoneId(),
                     status = TimeBlockStatus.PLANNED,
                     taskId = taskId,
+                    lifeDomainId = lifeDomainId,
+                    note = note?.trim()?.ifBlank { null },
                     createdAt = now,
                     updatedAt = now,
                 )
-                taskRepository.scheduleTimeBlockForTask(taskId, block)
+                taskRepository.scheduleTimeBlockForTask(
+                    taskId = taskId,
+                    timeBlock = block,
+                    inheritLifeDomainIfUnspecified = inheritLifeDomainIfUnspecified,
+                )
             }.onSuccess {
                 statusFlow.value = "TimeBlock scheduled for Task"
                 errorFlow.value = null
@@ -426,6 +677,20 @@ class GrowthViewModel @Inject constructor(
                 errorFlow.value = null
             }.onFailure { err ->
                 errorFlow.value = err.message ?: "Unable to create Goal"
+            }
+        }
+    }
+
+    fun updateGoal(goal: Goal) {
+        viewModelScope.launch {
+            runCatching {
+                goal.targetDate?.let { DateTimeUtils.parseIsoDate(it) }
+                p3GrowthRepository.upsertGoal(goal.copy(updatedAt = timeProvider.nowMillis()))
+            }.onSuccess {
+                statusFlow.value = "Goal updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Goal"
             }
         }
     }
@@ -519,6 +784,19 @@ class GrowthViewModel @Inject constructor(
                 errorFlow.value = null
             }.onFailure { err ->
                 errorFlow.value = err.message ?: "Unable to save Journal entry"
+            }
+        }
+    }
+
+    fun updateJournalEntry(entry: JournalEntry) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.upsertJournalEntry(entry.copy(updatedAt = timeProvider.nowMillis()))
+            }.onSuccess {
+                statusFlow.value = "Journal entry updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Journal entry"
             }
         }
     }
@@ -617,6 +895,19 @@ class GrowthViewModel @Inject constructor(
         }
     }
 
+    fun updateLearningItem(item: LearningItem) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.upsertLearningItem(item.copy(updatedAt = timeProvider.nowMillis()))
+            }.onSuccess {
+                statusFlow.value = "Learning item updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Learning item"
+            }
+        }
+    }
+
     fun updateLearningProgress(
         itemId: String,
         status: LearningStatus,
@@ -679,6 +970,19 @@ class GrowthViewModel @Inject constructor(
                 errorFlow.value = null
             }.onFailure { err ->
                 errorFlow.value = err.message ?: "Unable to add Skill"
+            }
+        }
+    }
+
+    fun updateSkill(skill: SkillCompetency) {
+        viewModelScope.launch {
+            runCatching {
+                p3GrowthRepository.upsertSkill(skill.copy(updatedAt = timeProvider.nowMillis()))
+            }.onSuccess {
+                statusFlow.value = "Skill updated"
+                errorFlow.value = null
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Unable to update Skill"
             }
         }
     }

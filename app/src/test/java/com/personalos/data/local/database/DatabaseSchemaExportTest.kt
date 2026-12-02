@@ -96,6 +96,46 @@ class DatabaseSchemaExportTest {
         }
     }
 
+    @Test
+    fun exportedSchemaV7_existsAndDefinesLifeDomainsMissionColumn() {
+        val content = readExportedSchema(version = 7)
+        assertTrue(content.contains("\"version\": 7"))
+        assertTrue(content.contains("\"tableName\": \"life_domains\""))
+        assertTrue(content.contains("\"columnName\": \"mission\""))
+        assertTrue(content.contains("\"columnName\": \"description\""))
+    }
+
+    @Test
+    fun exportedSchemaV8_existsAndDefinesTaskRecurrenceColumn() {
+        val content = readExportedSchema(version = 8)
+        assertTrue(content.contains("\"version\": 8"))
+        assertTrue(content.contains("\"tableName\": \"tasks\""))
+        assertTrue(content.contains("\"columnName\": \"recurrence_pattern\""))
+    }
+
+    @Test
+    fun exportedSchemaV9_existsAndDefinesMissionColumnsAndForeignKeys() {
+        val content = readExportedSchema(version = 9)
+        assertTrue(content.contains("\"version\": 9"))
+        assertTrue(content.contains("\"columnName\": \"life_domain_id\""))
+        assertTrue(content.contains("\"columnName\": \"series_id\""))
+        assertTrue(content.contains("\"columnName\": \"recurrence_days\""))
+        assertTrue(content.contains("\"table\": \"life_domains\""))
+        assertTrue(content.contains("\"onDelete\": \"SET NULL\""))
+    }
+
+    @Test
+    fun exportedSchemaV10_existsAndDefinesTimeBlockSeriesAndUniqueOccurrenceIndex() {
+        val content = readExportedSchema(version = 10)
+        assertTrue(content.contains("\"version\": 10"))
+        assertTrue(content.contains("\"tableName\": \"time_block_series\""))
+        assertTrue(content.contains("\"columnName\": \"series_occurrence_date\""))
+        assertTrue(content.contains("\"columnName\": \"anchor_date\""))
+        assertTrue(content.contains("\"columnName\": \"excluded_dates\""))
+        assertTrue(content.contains("index_time_blocks_series_id_series_occurrence_date"))
+        assertTrue(content.contains("\"unique\": true"))
+    }
+
     private fun readExportedSchema(version: Int): String {
         val relativeSchemaPath =
             "schemas/com.personalos.data.local.database.PersonalOSDatabase/$version.json"

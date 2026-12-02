@@ -9,6 +9,7 @@ import com.personalos.data.local.dao.HabitDao
 import com.personalos.data.local.dao.P3GrowthDao
 import com.personalos.data.local.dao.TaskDao
 import com.personalos.data.local.dao.TimeBlockDao
+import com.personalos.data.local.dao.TimeBlockSeriesDao
 import com.personalos.data.local.entity.ActualActivityEntity
 import com.personalos.data.local.entity.AppMetadataEntity
 import com.personalos.data.local.entity.EventEntity
@@ -25,11 +26,13 @@ import com.personalos.data.local.entity.ReflectionEntryEntity
 import com.personalos.data.local.entity.SkillCompetencyEntity
 import com.personalos.data.local.entity.TaskEntity
 import com.personalos.data.local.entity.TimeBlockEntity
+import com.personalos.data.local.entity.TimeBlockSeriesEntity
 
 @Database(
     entities = [
         AppMetadataEntity::class,
         TimeBlockEntity::class,
+        TimeBlockSeriesEntity::class,
         EventEntity::class,
         ActualActivityEntity::class,
         HabitEntity::class,
@@ -45,13 +48,15 @@ import com.personalos.data.local.entity.TimeBlockEntity
         LearningItemEntity::class,
         SkillCompetencyEntity::class,
     ],
-    version = 6,
+    version = 10,
     exportSchema = true,
 )
 abstract class PersonalOSDatabase : RoomDatabase() {
     abstract fun appMetadataDao(): AppMetadataDao
 
     abstract fun timeBlockDao(): TimeBlockDao
+
+    abstract fun timeBlockSeriesDao(): TimeBlockSeriesDao
 
     abstract fun eventDao(): EventDao
 

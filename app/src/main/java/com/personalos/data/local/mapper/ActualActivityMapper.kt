@@ -15,6 +15,7 @@ fun ActualActivityEntity.toDomain(): ActualActivity = ActualActivity(
     note = note?.trim()?.ifBlank { null },
     timeBlockId = timeBlockId,
     taskId = taskId,
+    lifeDomainId = lifeDomainId,
     createdAt = createdAt,
     updatedAt = updatedAt,
 )
@@ -31,6 +32,7 @@ fun ActualActivity.toEntity(): ActualActivityEntity = ActualActivityEntity(
     note = note?.trim()?.ifBlank { null },
     timeBlockId = timeBlockId,
     taskId = taskId,
+    lifeDomainId = lifeDomainId,
     createdAt = createdAt,
     updatedAt = updatedAt,
 )

@@ -51,6 +51,7 @@ class ActualActivityAndCompletionTest {
         timeBlockRepository = TimeBlockRepositoryImpl(
             database = database,
             timeBlockDao = database.timeBlockDao(),
+            timeBlockSeriesDao = database.timeBlockSeriesDao(),
             actualActivityDao = database.actualActivityDao(),
         )
         runBlocking {

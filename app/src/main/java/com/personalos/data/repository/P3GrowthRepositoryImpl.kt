@@ -66,6 +66,9 @@ class P3GrowthRepositoryImpl @Inject constructor(
     override fun observeActiveLifeDomains(): Flow<List<LifeDomain>> =
         p3GrowthDao.observeActiveLifeDomains().map { list -> list.map { it.toDomain() } }
 
+    override fun observeAllLifeDomains(): Flow<List<LifeDomain>> =
+        p3GrowthDao.observeAllLifeDomains().map { list -> list.map { it.toDomain() } }
+
     override suspend fun upsertLifeDomain(domain: LifeDomain) {
         p3GrowthDao.upsertLifeDomain(domain.toEntity())
     }
@@ -80,6 +83,8 @@ class P3GrowthRepositoryImpl @Inject constructor(
                 val domain = LifeDomain(
                     id = IdGenerator.newId(),
                     name = name,
+                    mission = null,
+                    description = null,
                     sortOrder = nextBaseOrder + index,
                     createdAt = nowMillis,
                     updatedAt = nowMillis,
